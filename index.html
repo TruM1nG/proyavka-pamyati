@@ -1597,7 +1597,7 @@ const about = s => { const n = okOf(s), l = lastOf(s); return `${RANKS[rank(n)][
 // Сведения о человеке: имя и портрет лежат в списке профилей (их видно до пароля), остальное — внутри прогресса
 const own = (p = me(), s = st) => ({ a: 0, b: '', t: 0, n: p.n || '', f: p.f, ...(s.me || {}), ...(solo ? { n: p.n || '', f: p.f } : {}) });
 function setMe({ n, f, a, b }) {
-  const t = Date.now(); if (solo) keep(l => l.map(p => p.id === who.cur ? { ...p, n, f } : p)); st.me = solo ? { a, b, t } : { a, b, t, n, f }; save(); badge(); redraw();
+  const t = Date.now(); if (solo) keep(l => l.map(p => p.id === who.cur ? { ...p, n, f } : p)); st.me = solo ? { a, b, t } : { a, b, t, n, f }; save(); badge(); redraw(); seeSoon();
 }
 
 /* ---------- Пароль ---------- */
@@ -1621,9 +1621,9 @@ function local() {
 // got — уже открытый прогресс и ключ к нему, если профиль под паролем
 function enter(id, go, got) {
   stopAll(); run = null; wk = null; pend = null; who.cur = id; lock = got?.l || null; keep(); st = got?.s || load(id); flt = 'all'; try { sessionStorage.removeItem('flt'); } catch { /* без памяти о фильтре */ }
-  clearTimeout(tgT); tgErr = ''; tgNext = 0; badge(); if (go && location.hash !== '#' + go) location.hash = go; else route(); if (closed()) gate(); botWake();
+  clearTimeout(tgT); tgErr = ''; tgNext = 0; badge(); if (go && location.hash !== '#' + go) location.hash = go; else route(); if (closed()) gate(); botWake(); seeSoon();
 }
-const drop = id => { if (id === who.cur && hooked()) hook('off'); box.del(key(id)); keep(l => { const o = l.filter(p => p.id !== id); return o.length ? o : [blank('')]; }); if (id !== who.cur) return chooser(); shut(); enter(who.list[0].id, 'home'); };
+const drop = id => { if (id === who.cur && hooked()) hook('off'); seeGone(id); box.del(key(id)); keep(l => { const o = l.filter(p => p.id !== id); return o.length ? o : [blank('')]; }); if (id !== who.cur) return chooser(); shut(); enter(who.list[0].id, 'home'); };
 function badge() {
   if (!solo) return; let b = $('nav .me'); if (!b) { $('nav').insertAdjacentHTML('beforeend', '<button class="me"></button>'); b = $('nav .me'); b.onclick = chooser; }
   b.innerHTML = `<i>${face(me().f)}</i><span>${esc(nameOf(me()))}</span>`; b.setAttribute('aria-label', me().n ? `Профиль: ${me().n}. Сменить` : 'Профиль. Сменить или добавить');
@@ -1644,7 +1644,7 @@ function chooser() {
     return `<li style="--r:${[-1.4, 1.2, -.6, 1.6][i % 4]}deg"><button data-p="${esc(p.id)}" ${here ? 'aria-current="true"' : ''}><span class="ph2">${print(p.f)}${key ? LOCK_I : ''}</span><b>${esc(nameOf(p))}${a ? `, ${a}` : ''}</b><small>${shutP ? 'Под паролем' : `${RANKS[rank(n)][1]}, ${n} из ${D.length * 8}`}</small></button></li>`;
   }).join('');
   const w = ask(`<h2 id="askh">Кто занимается?</h2><ul class="ppl">${cards}<li><button data-new><span class="plus" aria-hidden="true">+</span><b>Новый профиль</b><small>Свои уровни и повторения</small></button></li></ul>${closed() ? '' : '<p class="act"><button data-set>Настройки профиля</button></p>'}`);
-  $$('[data-p]', w).forEach(b => b.onclick = () => { const p = who.list.find(x => x.id === b.dataset.p); if (p.id === who.cur && !closed()) { shut(); askWho = false; return keep(); } if (sealed(p.id)) return unlock(p, g => { askWho = false; shut(); enter(p.id, 0, g); }); shut(); askWho = false; enter(p.id); });
+  $$('[data-p]', w).forEach(b => b.onclick = () => { const p = who.list.find(x => x.id === b.dataset.p); if (p.id === who.cur && !closed()) { shut(); askWho = false; seeSoon(); return keep(); } if (sealed(p.id)) return unlock(p, g => { askWho = false; shut(); enter(p.id, 0, g); }); shut(); askWho = false; enter(p.id); });
   $('[data-new]', w).onclick = () => editor(); const S = $('[data-set]', w); if (S) S.onclick = () => { shut(); toMe(); };
   stag($$('.ppl li', w), [{ opacity: 0, transform: 'translateY(-40px) rotate(-8deg)' }, { opacity: 1, transform: 'none' }], 60, { duration: 320 });
 }
@@ -1656,7 +1656,7 @@ function editor(p) {
     <label for="nick">Имя</label><input id="nick" maxlength="24" autocomplete="off" value="${esc(o.n)}">
     <label for="age">Возраст</label><input id="age" inputmode="numeric" maxlength="3" autocomplete="off" value="${o.a || ''}">
     <label for="bio">О себе</label><textarea id="bio" rows="3" maxlength="200" placeholder="Например: учу французский, хочу запоминать имена">${esc(o.b)}</textarea>
-    <details class="mk"><summary>Настроить портрет</summary><div data-mk></div></details><p class="err" role="alert"></p>
+    <details class="mk"><summary>Настроить портрет</summary><div data-mk></div></details>${SEE ? `<p class="hint">Владелец сайта видит ${seeText}. Возраст и рассказ о себе в эту сводку не входят.</p>` : ''}<p class="err" role="alert"></p>
     <div class="act"><button class="go">${p ? 'Сохранить' : 'Создать'}</button><button type="button" data-back>${p ? 'Отмена' : 'Назад'}</button></div></div></form>`), N = $('#nick'), A = $('#age');
   const pick1 = (k, name, v) => `<label>${name}<select data-k="${k}">${v.map(([i, t]) => `<option value="${i}" ${f[k] === i ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
   const pic = () => { $('[data-pic]', w).innerHTML = print(f); }, knobs = () => { $('[data-mk]', w).innerHTML = pick1('sex', 'Портрет', [[0, 'мужской'], [1, 'женский']]) + Object.keys(FACE).map(k => pick1(k, FACE[k][0], FACE[k][1].map((t, i) => [i, t]))).join('');
@@ -1690,7 +1690,7 @@ function lost(p, next) {
 }
 // Поставить, сменить или убрать пароль открытого профиля
 function password() {
-  const had = !!lock, w = ask(`<h2 id="askh">${had ? 'Сменить или убрать пароль' : 'Пароль на профиль'}</h2><form class="prof one"><div>${had ? '' : '<p>Сайт будет спрашивать пароль при каждом открытии этого профиля. Прогресс, возраст, рассказ о себе и ссылка для переноса будут зашифрованы, а имя и портрет останутся видны в списке.</p>'}<p><b>Забытый пароль восстановить нельзя.</b></p><input class="vh" autocomplete="username" value="${esc(nameOf(me()))}" readonly tabindex="-1" aria-hidden="true">
+  const had = !!lock, w = ask(`<h2 id="askh">${had ? 'Сменить или убрать пароль' : 'Пароль на профиль'}</h2><form class="prof one"><div>${had ? '' : `<p>Сайт будет спрашивать пароль при каждом открытии этого профиля. Прогресс, возраст, рассказ о себе и ссылка для переноса будут зашифрованы, а имя и портрет останутся видны в списке.${SEE ? ` Владелец сайта и дальше видит ${seeText}.` : ''}</p>`}<p><b>Забытый пароль восстановить нельзя.</b></p><input class="vh" autocomplete="username" value="${esc(nameOf(me()))}" readonly tabindex="-1" aria-hidden="true">
     ${had ? '<label for="pw0">Текущий пароль</label><input id="pw0" type="password" autocomplete="current-password" maxlength="100">' : ''}<label for="pw1">Новый пароль</label><input id="pw1" type="password" autocomplete="new-password" maxlength="100" aria-describedby="pwh"><small id="pwh">Не короче 4 знаков. Чем длиннее, тем надёжнее.</small><label for="pw2">Новый пароль ещё раз</label><input id="pw2" type="password" autocomplete="new-password" maxlength="100"><label class="see"><input type="checkbox" data-see> Показать пароль</label><p class="err" role="alert"></p>
     <div class="act"><button class="go">${had ? 'Сменить пароль' : 'Поставить пароль'}</button>${had ? '<button type="button" data-rm>Убрать пароль</button>' : ''}<button type="button" data-no>Отмена</button></div></div></form>`), I = [0, 1, 2].map(i => $('#pw' + i)), E = $('.err', w), btn = $$('.act button', w);
   I.find(Boolean).focus(); I.forEach(x => { if (x) x.oninput = () => { E.textContent = ''; }; }); $('[data-see]', w).onchange = e => I.forEach(x => { if (x) x.type = e.target.checked ? 'text' : 'password'; }); $('[data-no]', w).onclick = shut;
@@ -1711,7 +1711,7 @@ function dossier() {
 }
 const meHtml = () => `<section class="band mine-s" id="me"><div><h2>Профиль</h2>${dossier()}
     <div class="act"><button class="go" data-edit>Редактировать</button>${solo ? `${vault ? `<button data-pass>${lock ? 'Сменить или убрать пароль' : 'Поставить пароль'}</button>` : ''}<button data-who>Другой профиль</button>${who.list.length > 1 ? '<button data-del>Удалить этот профиль</button>' : ''}` : ''}</div><p class="note2" data-say0 role="status"></p>
-    <p>${solo ? `${lock ? 'Профиль под паролем: прогресс зашифрован и хранится' : 'Прогресс каждого профиля хранится отдельно'} в этом браузере. Если очистить данные сайта, он пропадёт.` : 'Возраст, рассказ о себе и прогресс хранятся в вашем аккаунте Claude.'}</p>${mineHtml()}</div>
+    <p>${solo ? `${lock ? 'Профиль под паролем: прогресс зашифрован и хранится' : 'Прогресс каждого профиля хранится отдельно'} в этом браузере. Если очистить данные сайта, он пропадёт.${SEE ? ` Владелец сайта видит ${seeText}: сданные уровни, число попыток, дни и минуты занятий. Возраст и «О себе» в эту сводку не входят.` : ''}` : 'Возраст, рассказ о себе и прогресс хранятся в вашем аккаунте Claude.'}</p>${mineHtml()}</div>
   <div>${copyHtml()}<h2>Перенос на другое устройство</h2><p>${solo ? 'Откройте ссылку на другом телефоне или компьютере в том браузере, где будете заниматься. Там появится этот профиль с результатами, своими уровнями и повторениями.' : 'Здесь прогресс привязан к вашему аккаунту Claude. По ссылке он откроется и на отдельном сайте, без входа.'} Это копия: дальше устройства считают прогресс каждый сам, пока вы не перенесёте его снова. ${lock ? 'Ссылка зашифрована: чтобы её открыть, понадобится пароль профиля.' : 'Прогресс и сведения о себе увидит любой, у кого есть ссылка.'}</p>
   <div class="act">${navigator.share ? '<button class="go" data-send>Отправить ссылку</button>' : ''}<button class="${navigator.share ? '' : 'go'}" data-copy>Скопировать ссылку</button></div><p class="note2" data-say role="status"></p><textarea data-link rows="3" readonly hidden aria-label="Ссылка с прогрессом"></textarea>
   <form class="take"><label for="inlink">Принять прогресс</label><div><input id="inlink" autocomplete="off" placeholder="Вставьте ссылку"><button>Добавить</button></div></form></div></section>`;
@@ -1763,6 +1763,29 @@ async function sendCopy(now) {
 const nudge = (d = 6e3) => { if (!hooked() || !unsent()) return; clearTimeout(tgT); tgT = setTimeout(sendCopy, Math.max(d, tgNext - Date.now(), tgErr ? 0 : (st.bk?.t || 0) + 3e5 - Date.now())); };
 const botWake = () => { if (!auto || closed()) return; if (st.tg?.w && Date.now() - st.tg.t < 864e5) greet(); else nudge(3e3); };
 if (auto) document.addEventListener('visibilitychange', () => { if (!document.hidden) botWake(); else if (unsent()) sendCopy(); });
+/* ---------- Сводка для владельца сайта ---------- */
+// Владелец видит в боте список: имя профиля, устройство, последний заход и общие итоги. Возраст, «О себе», ответы и пароль туда не уходят.
+// Об этом сказано внизу страницы, при создании профиля и в «Прогрессе»: если меняется состав сводки, меняйте и эти тексты.
+const SEE = auto && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const seeText = 'имя профиля, устройство и общий прогресс', seeBox = () => { try { const o = JSON.parse(box.get('proyavka-seen')); if (o.v && o.s) return o; } catch { /* первый раз */ } const o = { v: b64(dice16(32)), s: {} }; box.put('proyavka-seen', JSON.stringify(o)); return o; };
+// Ключ свой у каждого профиля в каждом браузере: по нему бот обновляет ту же строку, а не заводит новую
+const seeKey = async id => b64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes(seeBox().v + '|' + id))));
+async function gadget() {
+  const u = navigator.userAgent, h = await Promise.race([navigator.userAgentData?.getHighEntropyValues(['model']).catch(() => null), new Promise(r => setTimeout(r, 800))]), m = (h?.model || '').trim(), pad1 = /iPad/.test(u) || /Macintosh/.test(u) && navigator.maxTouchPoints > 1;
+  const what = pad1 ? 'iPad' : /iPhone|iPod/.test(u) ? 'iPhone' : /Android/.test(u) ? `${/Mobile/.test(u) ? 'Телефон' : 'Планшет'} Android${m && m !== 'K' ? ` (${m})` : ''}` : `Компьютер ${/Windows/.test(u) ? 'Windows' : /Macintosh/.test(u) ? 'Mac' : /CrOS/.test(u) ? 'ChromeOS' : /Linux/.test(u) ? 'Linux' : ''}`.trim();
+  const by = [[/YaBrowser/, 'Яндекс Браузер'], [/Edg/, 'Edge'], [/OPR|Opera/, 'Opera'], [/SamsungBrowser/, 'Samsung Internet'], [/Firefox|FxiOS/, 'Firefox'], [/Telegram/, 'Telegram'], [/Chrome|CriOS/, 'Chrome'], [/Safari/, 'Safari']].find(([r]) => r.test(u)); return what + (by ? ', ' + by[1] : '');
+}
+let seeT = 0, seeBusy = false;
+async function seeNow() {
+  clearTimeout(seeT); if (!SEE || seeBusy || closed() || askWho) return; const id = who.cur, p = me(), [t0, s0] = seeBox().s[id] || [0, ''], sig = `${changed()}|${p.n || ''}`, now = Date.now(); if (sig === s0 && now - t0 < 18e5) return;
+  const days = Object.values(st.days), x = D.filter(d => st.ex[d.id]?.n).map(d => [d.id, lvOk(d.id), st.ex[d.id].n]), more = { n: p.n || '', l: lastOf(st), o: [total(), D.length * 8, days.length, Math.round(days.reduce((s, d) => s + d[1], 0) / 60)], x }; seeBusy = true;
+  try { const [k, v] = await Promise.all([seeKey(id), gadget()]), r = await hook('seen', { ...more, k, v }); if (r.ok && who.list.some(q => q.id === id)) { const o = seeBox(); o.s[id] = [now, sig]; box.put('proyavka-seen', JSON.stringify(o)); } } catch { /* уйдёт в следующий раз */ } finally { seeBusy = false; }
+}
+const seeSoon = (d = 4e3) => { if (!SEE) return; clearTimeout(seeT); seeT = setTimeout(seeNow, d); };
+// Удалённый профиль исчезает и из списка владельца
+const seeGone = async id => { if (!SEE) return; const o = seeBox(); if (!o.s[id]) return; delete o.s[id]; box.put('proyavka-seen', JSON.stringify(o)); hook('gone', { k: await seeKey(id) }); };
+if (SEE) { document.addEventListener('visibilitychange', () => document.hidden ? seeNow() : seeSoon()); $('footer p').append(` Владелец сайта видит ${seeText}.`); }
+
 // Нажал ли человек «Запустить»: бот к этому времени уже знает отпечаток ключа
 async function greet() {
   if (looking) return ''; looking = true; const id = who.cur, k = st.tg.k, r = await hook('check'); looking = false;
@@ -1782,21 +1805,21 @@ const sentBind = (el, x) => { const B = $('[data-cp]', el); B.onclick = async ()
 const owner = () => lock ? 'Профиль под паролем, поэтому копия зашифрована: без пароля её не откроет никто, даже владелец бота.' : 'Владелец бота может увидеть содержимое копии. Если поставить пароль на профиль, она будет зашифрована.';
 function copyBar(el, at) {
   if (!needCopy()) return; const first = auto ? !hooked() : !linked();
-  el.insertAdjacentHTML(at, `<section class="band copy" aria-label="Копия прогресса"><div><h2>Сохраните копию прогресса</h2><p>${hooked() ? 'Бот не отвечает, поэтому сама она не ушла. ' : ''}${st.bk?.t ? `Последняя была ${fmt(st.bk.t)}.` : 'Сейчас он есть только в этом браузере.'}</p></div><div class="act">${first ? '<button class="go" data-link1>Подключить бота</button>' : '<a class="go" data-tg>Отправить боту</a>'}<button data-nocopy>Не сегодня</button></div></section>`);
+  el.insertAdjacentHTML(at, `<section class="band copy" aria-label="Копия прогресса"><div><h2>Сохраните копию прогресса</h2><p>${hooked() ? 'Бот не отвечает, поэтому сама она не ушла. ' : ''}${st.bk?.t ? `Последняя была ${fmt(st.bk.t)}.` : 'Сейчас вернуть его можно только из этого браузера.'}</p></div><div class="act">${first ? '<button class="go" data-link1>Подключить бота</button>' : '<a class="go" data-tg>Отправить боту</a>'}<button data-nocopy>Не сегодня</button></div></section>`);
   const C = $('.copy'); $('[data-nocopy]', C).onclick = () => { st.bk = { t: st.bk?.t || 0, q: dayOf() }; save(); C.remove(); };
   if (first) $('[data-link1]', C).onclick = botStep; else sender($('[data-tg]', C), x => { C.innerHTML = sentHtml(x); sentBind(C, x); redraw(); });
 }
 // Знакомство с ботом: при создании профиля и перед первой копией
 function botStep() {
   if (auto) return botLink();
-  const now = mayCopy(), w = ask(`<h2 id="askh">Копии в Telegram</h2><p>Прогресс хранится только в этом браузере. Чтобы он не пропал вместе с телефоном, раз в день после занятий сайт предложит отправить копию боту. Она останется в вашем чате с ним.</p>
+  const now = mayCopy(), w = ask(`<h2 id="askh">Копии в Telegram</h2><p>Полная запись прогресса есть только в этом браузере. Чтобы он не пропал вместе с телефоном, раз в день после занятий сайт предложит отправить копию боту. Она останется в вашем чате с ним.</p>
     <ol class="steps"><li>Откройте бота и нажмите «Запустить».</li><li>${now ? 'Вернитесь сюда и отправьте первую копию.' : 'Вернитесь сюда и занимайтесь: о копии сайт напомнит сам.'}</li></ol><p class="hint">${owner()}</p>
     <div class="act"><a class="go" data-open target="_blank" rel="noopener" href="${bot}?start=site">Открыть бота</a>${now ? '<a class="ghost" data-tg>Отправить копию</a>' : ''}<button data-no>${now ? 'Не сейчас' : 'Позже'}</button></div>`);
   $('[data-no]', w).onclick = shut; $('[data-open]', w).onclick = () => { box.put('proyavka-bot', '1'); setTimeout(() => { $('[data-no]', w).textContent = 'Готово'; const g = $('[data-tg]', w), o = $('[data-open]', w); if (g) { o.className = 'ghost'; g.className = 'go'; } }, 60); };
   const T = $('[data-tg]', w); if (T) sender(T, x => { w.innerHTML = `<h2 id="askh">Копии в Telegram</h2>${sentHtml(x)}<div class="act"><button class="go" data-no>Готово</button></div>`; sentBind(w, x); $('[data-no]', w).onclick = () => { shut(); $('.copy')?.remove(); redraw(); }; });
 }
 async function botLink() {
-  const w = ask(`<h2 id="askh">Копии в Telegram</h2><p>Прогресс хранится только в этом браузере. Подключите бота, и в дни занятий он сам будет присылать копию в ваш чат. Если с телефоном что-то случится, по ней всё вернётся.</p>
+  const w = ask(`<h2 id="askh">Копии в Telegram</h2><p>Полная запись прогресса есть только в этом браузере. Подключите бота, и в дни занятий он сам будет присылать копию в ваш чат. Если с телефоном что-то случится, по ней всё вернётся.</p>
     <ol class="steps"><li>Откройте бота и нажмите «Запустить».</li><li>Вернитесь сюда: сайт сам увидит, что бот подключён.</li></ol><p class="hint">${owner()} Отключить копии можно в любой момент.</p><p data-wait role="status"></p>
     <div class="act"><a class="go" data-open target="_blank" rel="noopener">Открыть бота</a><button data-no>Позже</button></div>`), O = $('[data-open]', w), id = who.cur;
   $('[data-no]', w).onclick = shut; const k = st.tg?.k || b64(dice16(32)), code = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes(k)))); O.href = `${bot}?start=${code}`;
@@ -2155,7 +2178,7 @@ function result(d, l, r, sec, task, review, own1) {
   const s = Math.round(clamp(r.s) * 100), ok = s >= PASS, was = total(), had = rank(was); st.plan = plan();
   const e = st.ex[d.id] ||= { b: Array(8).fill(0), n: 0, l: 0, h: [], m: {} }, x0 = own1 && !review && String(mine(d.id)) === String(own1) ? st.my[d.id] : null, top = own1 ? x0?.b || 0 : e.b[l], best = !review && s > top && top > 0, mk = ['', 'x', 'w'][r.mix || 0] + l, fast = own1 ? x0?.m : e.m[mk], rec1 = !review && r.sec && fast && r.sec < fast;
   e.n++; e.l = Date.now(); if (!review) { e.h = [...e.h, [Date.now(), l, s]].slice(-40); if (own1) tried(d.id, own1, s, r.sec); else { e.b[l] = Math.max(e.b[l], s); if (r.sec) e.m[mk] = Math.min(e.m[mk] ?? 1e9, +r.sec.toFixed(1)); } } mark(sec);
-  if (review) { const x = st.rev.find(z => z.id === review.id); if (x) { x.k++; if (x.k > 1) x.t = null; } } save();
+  if (review) { const x = st.rev.find(z => z.id === review.id); if (x) { x.k++; if (x.k > 1) x.t = null; } } save(); seeSoon(2e4);
   const up = rank(total()), more = d.later && !review && task, nextW = wk && wk.ids[wk.i + 1], B = [];
   if (review) B.push(['На главный экран', () => location.hash = 'home']);
   else if (wk) { B.push(nextW ? [`Дальше: ${DM[nextW].name}`, () => { wk.i++; location.hash = nextW; }] : ['Завершить тренировку', () => { wk = null; location.hash = 'progress'; }]); B.push(['Ещё раз', () => start(d, l)]); }
@@ -2189,7 +2212,7 @@ addEventListener('keydown', e => {
   const o = $$('.opts button', s); if (o.length && /^[1-9]$/.test(e.key)) o[e.key - 1]?.click();
 });
 if (location.hash.startsWith('#in=')) askWho = false;
-st = load(); badge(); route(); connect(); if (askWho) chooser(); else if (closed() && !$('dialog[open]')) gate(); botWake();
+st = load(); badge(); route(); connect(); if (askWho) chooser(); else if (closed() && !$('dialog[open]')) gate(); botWake(); seeSoon();
 // В дороге связь пропадает: после загрузки держим картинки и кубики наготове
 addEventListener('load', () => setTimeout(() => { if (navigator.connection?.saveData) return; preload([...D.map(d => 'c-' + d.id), 'items', 'door', 'king', 'knight', 'lamps', 'tags', 'match', 's-dark', 's-leather', 's-oak']); three(); }, 2500));
 
