@@ -934,8 +934,8 @@ function editor(p) {
     <details class="mk"><summary>Настроить портрет</summary><div data-mk></div></details><p class="err" role="alert"></p>
     <div class="act"><button class="go">${p ? 'Сохранить' : 'Создать'}</button><button type="button" data-back>${p ? 'Отмена' : 'Назад'}</button></div></div></form>`), N = $('#nick'), A = $('#age');
   const pick1 = (k, name, v) => `<label>${name}<select data-k="${k}">${v.map(([i, t]) => `<option value="${i}" ${f[k] === i ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
-  const pic = () => { $('[data-pic]', w).innerHTML = print(f); }, knobs = () => { $('[data-mk]', w).innerHTML = pick1('sex', 'Портрет', [[0, 'мужской'], [1, 'женский']]) + Object.keys(FACE).filter(k => !(f.sex && k === 'beard')).map(k => pick1(k, FACE[k][0], (k === 'hair' ? hairSet(f) : range(FACE[k][1].length)).map(i => [i, FACE[k][1][i]]))).join('');
-    $$('[data-k]', w).forEach(e => e.onchange = () => { const k = e.dataset.k; f[k] = +e.value; if (k === 'sex') { if (!hairSet(f).includes(f.hair)) f.hair = hairSet(f)[0]; if (f.sex) f.beard = 0; knobs(); $('[data-k="sex"]', w).focus(); } pic(); }); };
+  const pic = () => { $('[data-pic]', w).innerHTML = print(f); }, knobs = () => { $('[data-mk]', w).innerHTML = pick1('sex', 'Портрет', [[0, 'мужской'], [1, 'женский']]) + Object.keys(FACE).map(k => pick1(k, FACE[k][0], FACE[k][1].map((t, i) => [i, t]))).join('');
+    $$('[data-k]', w).forEach(e => e.onchange = () => { f[e.dataset.k] = +e.value; pic(); }); };
   pic(); knobs(); $('[data-f]', w).onclick = () => { f = newFace(); pic(); knobs(); }; $('[data-back]', w).onclick = p ? shut : chooser; N.focus();
   const bad = (I, t) => { $('.err', w).textContent = t; I.setAttribute('aria-invalid', 'true'); I.focus(); }; [N, A].forEach(I => I.oninput = () => { I.removeAttribute('aria-invalid'); $('.err', w).textContent = ''; });
   $('form', w).onsubmit = e => {
