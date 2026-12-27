@@ -896,9 +896,9 @@ function local() {
 // got — уже открытый прогресс и ключ к нему, если профиль под паролем
 function enter(id, go, got) {
   stopAll(); run = null; wk = null; pend = null; who.cur = id; lock = got?.l || null; keep(); st = got?.s || load(id); flt = 'all'; try { sessionStorage.removeItem('flt'); } catch { /* без памяти о фильтре */ }
-  badge(); if (go && location.hash !== '#' + go) location.hash = go; else route(); if (closed()) gate();
+  clearTimeout(tgT); tgErr = ''; tgNext = 0; badge(); if (go && location.hash !== '#' + go) location.hash = go; else route(); if (closed()) gate(); botWake();
 }
-const drop = id => { box.del(key(id)); keep(l => { const o = l.filter(p => p.id !== id); return o.length ? o : [blank('')]; }); if (id !== who.cur) return chooser(); shut(); enter(who.list[0].id, 'home'); };
+const drop = id => { if (id === who.cur && hooked()) hook('off'); box.del(key(id)); keep(l => { const o = l.filter(p => p.id !== id); return o.length ? o : [blank('')]; }); if (id !== who.cur) return chooser(); shut(); enter(who.list[0].id, 'home'); };
 function badge() {
   if (!solo) return; let b = $('nav .me'); if (!b) { $('nav').insertAdjacentHTML('beforeend', '<button class="me"></button>'); b = $('nav .me'); b.onclick = chooser; }
   b.innerHTML = `<i>${face(me().f)}</i><span>${esc(nameOf(me()))}</span>`; b.setAttribute('aria-label', me().n ? `Профиль: ${me().n}. Сменить` : 'Профиль. Сменить или добавить');
@@ -990,49 +990,106 @@ const meHtml = () => `<section class="band mine-s" id="me"><div><h2>Профил
   <div>${copyHtml()}<h2>Перенос на другое устройство</h2><p>${solo ? 'Откройте ссылку на другом телефоне или компьютере в том браузере, где будете заниматься. Там появится этот профиль с уровнями и повторениями.' : 'Здесь прогресс привязан к вашему аккаунту Claude. По ссылке он откроется и на отдельном сайте, без входа.'} Это копия: дальше устройства считают прогресс каждый сам, пока вы не перенесёте его снова. ${lock ? 'Ссылка зашифрована: чтобы её открыть, понадобится пароль профиля.' : 'Прогресс и сведения о себе увидит любой, у кого есть ссылка.'}</p>
   <div class="act">${navigator.share ? '<button class="go" data-send>Отправить ссылку</button>' : ''}<button class="${navigator.share ? '' : 'go'}" data-copy>Скопировать ссылку</button></div><p class="note2" data-say role="status"></p><textarea data-link rows="3" readonly hidden aria-label="Ссылка с прогрессом"></textarea>
   <form class="take"><label for="inlink">Принять прогресс</label><div><input id="inlink" autocomplete="off" placeholder="Вставьте ссылку"><button>Добавить</button></div></form></div></section>`;
-const note = t => { const e = $('[data-say0]'); if (e) e.textContent = t; }, note2 = t => { const e = $('[data-bot]')?.closest('.act').nextElementSibling; if (e) e.textContent = t; }, redraw = () => { const e = $('#me'); if (e) { e.outerHTML = meHtml(); meBind(); } };
+const note = t => { const e = $('[data-say0]'); if (e) e.textContent = t; }, note2 = t => { const e = $('[data-say2]'); if (e) e.textContent = t; }, redraw = () => { const e = $('#me'); if (e) { e.outerHTML = meHtml(); meBind(); } };
 function meBind() {
   const say = t => { $('[data-say]').textContent = t; }, T = $('[data-link]'); let link, ready = pack(st, me()); // ссылка готовится заранее: буфер обмена ждёт её только в момент нажатия
   const warn = () => link.cut ? ` Не поместилось отложенных заданий: ${link.cut}.` : '';
   $('[data-copy]').onclick = async () => { link = await ready; try { await navigator.clipboard.writeText(link.url); say('Ссылка скопирована.' + warn()); } catch { T.hidden = false; T.value = link.url; T.select(); say('Скопируйте ссылку из поля ниже.' + warn()); } };
   const S = $('[data-send]'); if (S) S.onclick = async () => { link = await ready; try { await navigator.share({ title: 'Проявка памяти', url: link.url }); } catch (e) { if (e.name !== 'AbortError') $('[data-copy]').click(); } };
   $('.take').onsubmit = e => { e.preventDefault(); bring($('#inlink').value); };
-  $('[data-edit]').onclick = () => editor(me()); if (!solo) return; const K = $('[data-tg2]'), Q = $('[data-bot]'); if (K) sender(K, () => { $('.copy')?.remove(); redraw(); note2('Осталось нажать «Отправить» в чате с ботом.'); }); if (Q) Q.onclick = botStep; $('[data-who]').onclick = chooser; const P = $('[data-pass]'); if (P) P.onclick = password;
+  $('[data-edit]').onclick = () => editor(me()); if (!solo) return; const K = $('[data-tg2]'), Q = $('[data-bot]'); if (K) sender(K, () => { $('.copy')?.remove(); redraw(); note2('Осталось нажать «Отправить» в чате с ботом.'); }); if (Q) Q.onclick = botStep; if (auto) autoBind(); $('[data-who]').onclick = chooser; const P = $('[data-pass]'); if (P) P.onclick = password;
   const d = $('[data-del]'); let sure = 0; if (d) d.onclick = () => { if (!sure) { sure = 1; d.textContent = `Удалить «${nameOf(me())}» и весь прогресс? Нажмите ещё раз`; return after(5000, () => { sure = 0; d.textContent = 'Удалить этот профиль'; }); } drop(who.cur); };
 }
 const toMe = () => { if (location.hash !== '#progress') { try { history.pushState(null, '', '#progress'); } catch { /* адрес не меняем */ } } route(); $('#me').scrollIntoView({ block: 'start' }); };
 
 /* ---------- Копия в Telegram ---------- */
-// Сервера у бота нет: сайт открывает чат с ним и подставляет готовое сообщение со ссылкой, отправляет его сам человек.
-// Копия остаётся в его чате, поэтому переживает поломку телефона. Имя бота без «@»; если пусто, всё это скрыто.
-const BOT = 'proyavka683_bot';
+// Копия остаётся в чате человека с ботом, поэтому переживает поломку телефона. Имя бота без «@»; если пусто, всё это скрыто.
+// HOOK — адрес программы бота (bot/kod-bota.txt, живёт в Google Apps Script): она хранит токен и отправляет копии сама. Если адреса нет или программа
+// не отвечает, остаётся запасной путь: сайт открывает чат с готовым сообщением, отправляет его человек.
+const BOT = 'proyavka683_bot', HOOK = 'https://script.google.com/macros/s/AKfycby0T_DvGdjOS2eIOu-B_I5gqffQAtaV2O7n-fn1WR01om0_-pmt4wuZuSc7DTbGwMd6Wg/exec';
 const bot = solo && /^\w{5,32}$/.test(BOT) ? `https://t.me/${BOT}` : '', TME = 4000; // длиннее адрес t.me не принимает
-const linked = () => box.get('proyavka-bot') === '1', fmt = t => new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+const auto = !!bot && vault && /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(HOOK);
+const linked = () => box.get('proyavka-bot') === '1', fmt = t => new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }), when = t => dayOf(new Date(t)) === dayOf() ? `сегодня в ${new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : fmt(t);
 async function letter() {
   const head = `${bot}?text=${encodeURIComponent(`Проявка памяти, копия ${dayOf().split('-').reverse().join('.')}: ${own().n || 'без имени'}\n`)}`, { url, cut } = await pack(st, me(), TME - head.length - 24); return { href: head + encodeURIComponent(url), url, cut };
 }
-const mayCopy = () => bot && lastOf(st) > 0, needCopy = () => mayCopy() && lastOf(st) > (st.bk?.t || 0) && dayOf(new Date(st.bk?.t || 0)) !== dayOf() && st.bk?.q !== dayOf();
+const mayCopy = () => bot && lastOf(st) > 0, hooked = () => auto && !!st.tg?.on, unsent = () => mayCopy() && lastOf(st) > (st.bk?.t || 0);
+const needCopy = () => unsent() && st.bk?.q !== dayOf() && (hooked() ? !!tgErr && Date.now() - (st.bk?.t || 0) > 2 * 864e5 : dayOf(new Date(st.bk?.t || 0)) !== dayOf());
+
+// Отправка через программу бота. st.tg = { k: случайный ключ профиля, on: бот подключён, w: ждём «Запустить», e: st.ep последней копии, t }
+let tgErr = '', tgBusy = false, tgT = 0, tgNext = 0, looking = false;
+async function hook(op, more) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 25e3);
+  try { return await (await fetch(HOOK, { method: 'POST', body: JSON.stringify({ op, k: st.tg?.k, ...more }), signal: c.signal, credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true })).json(); } catch { return { ok: false, e: 'net' }; } finally { clearTimeout(t); }
+}
+async function sendCopy(now) {
+  clearTimeout(tgT); if (tgBusy || !hooked() || !(now === true ? mayCopy() : unsent())) return false; tgBusy = true;
+  const id = who.cur, l = lock, k = st.tg.k, e = st.ep, t = Date.now(), more = { k, n: own().n, d: dayOf(), f: (st.tg.e ?? e) !== e ? 1 : 0 }; let r = { ok: false, e: 'net' };
+  // Пока копия упаковывалась, могли открыть другой профиль или сменить пароль: такую не отправляем
+  try { const { url } = await pack(st, me(), 3950); if (who.cur !== id || lock !== l) return false; r = await hook('copy', { ...more, p: url.slice(url.indexOf('#in=') + 4) }); } finally { tgBusy = false; }
+  if (who.cur !== id || st.tg?.k !== k) return r.ok; // пока копия шла, открыли другой профиль
+  if (r.ok) { tgErr = ''; tgNext = t + 3e5; st.bk = { t, q: '' }; if (st.tg.e !== e) st.tg = { ...st.tg, e, t }; save(); $('.copy')?.remove(); nudge(); }
+  else if (r.e === 'nolink') { tgErr = ''; st.tg = { ...st.tg, on: 0, w: 0, t }; save(); redraw(); }
+  else { if (r.e !== 'soon') tgErr = r.e; tgNext = Date.now() + (r.e === 'soon' ? 15e3 : 3e5); nudge(); }
+  note2(copyNote()); return r.ok;
+}
+// Не чаще раза в пять минут; когда страницу сворачивают, отправляем сразу
+const nudge = (d = 6e3) => { if (!hooked() || !unsent()) return; clearTimeout(tgT); tgT = setTimeout(sendCopy, Math.max(d, tgNext - Date.now(), tgErr ? 0 : (st.bk?.t || 0) + 3e5 - Date.now())); };
+const botWake = () => { if (!auto || closed()) return; if (st.tg?.w && Date.now() - st.tg.t < 864e5) greet(); else nudge(3e3); };
+if (auto) document.addEventListener('visibilitychange', () => { if (!document.hidden) botWake(); else if (unsent()) sendCopy(); });
+// Нажал ли человек «Запустить»: бот к этому времени уже знает отпечаток ключа
+async function greet() {
+  if (looking) return ''; looking = true; const id = who.cur, k = st.tg.k, r = await hook('check'); looking = false;
+  if (who.cur !== id || st.tg?.k !== k || st.tg.on) return ''; if (!r.ok) return 'net'; if (!r.on) return 'no';
+  st.tg = { ...st.tg, on: 1, w: 0, t: Date.now() }; tgErr = ''; save(); $('.copy')?.remove(); redraw(); const D0 = $('dialog.ask'), first = sendCopy(true);
+  if (!run && (!D0?.open || $('[data-open]', D0))) {
+    const w = ask(`<h2 id="askh">Бот подключён</h2><p data-first role="status">${mayCopy() ? 'Отправляю первую копию…' : 'Первая копия придёт после первого занятия.'}</p><p>Дальше в дни занятий копии будут приходить в ваш чат сами, нажимать ничего не нужно.</p><div class="act"><button class="go">Готово</button></div>`);
+    $('.go', w).onclick = shut; $('.go', w).focus(); if (mayCopy()) first.then(ok => { const p = $('[data-first]', w); if (p) p.textContent = ok ? 'Первая копия уже в чате.' : 'Первую копию отправить пока не вышло, сайт попробует ещё раз сам.'; });
+  }
+  return 'yes';
+}
+const copyNote = () => hooked() && tgErr ? 'Бот пока не отвечает, сайт попробует ещё раз сам.' : st.bk?.t ? `Последняя копия: ${when(st.bk.t)}.` : hooked() ? 'Первая копия придёт после занятия.' : 'Копий ещё не было.';
 // Кнопка отправки — обычная ссылка с готовым адресом: так приложение Telegram открывается сразу по нажатию
 function sender(a, then) { a.target = '_blank'; a.rel = 'noopener'; letter().then(x => { a.href = x.href; a.onclick = () => { st.bk = { t: Date.now(), q: '' }; box.put('proyavka-bot', '1'); save(); setTimeout(then, 60, x); }; }); }
 const sentHtml = x => `<p><b>Осталось нажать «Отправить» в чате с ботом.</b>${x.cut ? ` Не поместилось отложенных заданий: ${x.cut}.` : ''}</p><div class="act"><a class="ghost" target="_blank" rel="noopener" href="${esc(x.href)}">Открыть чат ещё раз</a><button data-cp>Скопировать ссылку</button></div>`;
 const sentBind = (el, x) => { const B = $('[data-cp]', el); B.onclick = async () => { try { await navigator.clipboard.writeText(x.url); B.textContent = 'Скопировано, вставьте её в чат'; } catch { toMe(); $('[data-copy]').click(); } }; };
 const owner = () => lock ? 'Профиль под паролем, поэтому копия зашифрована: без пароля её не откроет никто, даже владелец бота.' : 'Владелец бота может увидеть содержимое копии. Если поставить пароль на профиль, она будет зашифрована.';
 function copyBar(el, at) {
-  if (!needCopy()) return; const first = !linked();
-  el.insertAdjacentHTML(at, `<section class="band copy" aria-label="Копия прогресса"><div><h2>Сохраните копию прогресса</h2><p>${st.bk?.t ? `Последняя была ${fmt(st.bk.t)}.` : 'Сейчас он есть только в этом браузере.'}</p></div><div class="act">${first ? '<button class="go" data-link1>Подключить бота</button>' : '<a class="go" data-tg>Отправить боту</a>'}<button data-nocopy>Не сегодня</button></div></section>`);
+  if (!needCopy()) return; const first = auto ? !hooked() : !linked();
+  el.insertAdjacentHTML(at, `<section class="band copy" aria-label="Копия прогресса"><div><h2>Сохраните копию прогресса</h2><p>${hooked() ? 'Бот не отвечает, поэтому сама она не ушла. ' : ''}${st.bk?.t ? `Последняя была ${fmt(st.bk.t)}.` : 'Сейчас он есть только в этом браузере.'}</p></div><div class="act">${first ? '<button class="go" data-link1>Подключить бота</button>' : '<a class="go" data-tg>Отправить боту</a>'}<button data-nocopy>Не сегодня</button></div></section>`);
   const C = $('.copy'); $('[data-nocopy]', C).onclick = () => { st.bk = { t: st.bk?.t || 0, q: dayOf() }; save(); C.remove(); };
   if (first) $('[data-link1]', C).onclick = botStep; else sender($('[data-tg]', C), x => { C.innerHTML = sentHtml(x); sentBind(C, x); redraw(); });
 }
 // Знакомство с ботом: при создании профиля и перед первой копией
 function botStep() {
+  if (auto) return botLink();
   const now = mayCopy(), w = ask(`<h2 id="askh">Копии в Telegram</h2><p>Прогресс хранится только в этом браузере. Чтобы он не пропал вместе с телефоном, раз в день после занятий сайт предложит отправить копию боту. Она останется в вашем чате с ним.</p>
     <ol class="steps"><li>Откройте бота и нажмите «Запустить».</li><li>${now ? 'Вернитесь сюда и отправьте первую копию.' : 'Вернитесь сюда и занимайтесь: о копии сайт напомнит сам.'}</li></ol><p class="hint">${owner()}</p>
     <div class="act"><a class="go" data-open target="_blank" rel="noopener" href="${bot}?start=site">Открыть бота</a>${now ? '<a class="ghost" data-tg>Отправить копию</a>' : ''}<button data-no>${now ? 'Не сейчас' : 'Позже'}</button></div>`);
   $('[data-no]', w).onclick = shut; $('[data-open]', w).onclick = () => { box.put('proyavka-bot', '1'); setTimeout(() => { $('[data-no]', w).textContent = 'Готово'; const g = $('[data-tg]', w), o = $('[data-open]', w); if (g) { o.className = 'ghost'; g.className = 'go'; } }, 60); };
   const T = $('[data-tg]', w); if (T) sender(T, x => { w.innerHTML = `<h2 id="askh">Копии в Telegram</h2>${sentHtml(x)}<div class="act"><button class="go" data-no>Готово</button></div>`; sentBind(w, x); $('[data-no]', w).onclick = () => { shut(); $('.copy')?.remove(); redraw(); }; });
 }
-const copyHtml = () => bot ? `<h2>Копия в Telegram</h2><p>Раз в день после занятий сайт предложит отправить копию боту, она останется в вашем чате с ним. Если с телефоном что-то случится, откройте на новом последнюю ссылку из этого чата, лучше в обычном браузере, а не внутри Telegram.</p><p>${owner()}</p>
-  <div class="act">${mayCopy() && linked() ? '<a class="go" data-tg2>Отправить копию</a>' : ''}<button class="${mayCopy() && linked() ? '' : 'go'}" data-bot>${linked() ? 'Как это работает' : 'Подключить бота'}</button></div><p class="note2">${st.bk?.t ? `Последняя копия: ${fmt(st.bk.t)}.` : 'Копий ещё не было.'}</p>` : '';
+async function botLink() {
+  const w = ask(`<h2 id="askh">Копии в Telegram</h2><p>Прогресс хранится только в этом браузере. Подключите бота, и в дни занятий он сам будет присылать копию в ваш чат. Если с телефоном что-то случится, по ней всё вернётся.</p>
+    <ol class="steps"><li>Откройте бота и нажмите «Запустить».</li><li>Вернитесь сюда: сайт сам увидит, что бот подключён.</li></ol><p class="hint">${owner()} Отключить копии можно в любой момент.</p><p data-wait role="status"></p>
+    <div class="act"><a class="go" data-open target="_blank" rel="noopener">Открыть бота</a><button data-no>Позже</button></div>`), O = $('[data-open]', w), id = who.cur;
+  $('[data-no]', w).onclick = shut; const k = st.tg?.k || b64(dice16(32)), code = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes(k)))); O.href = `${bot}?start=${code}`;
+  let n = 0, going = 0; const look = async () => {
+    if (!w.open || !O.isConnected || who.cur !== id) return;
+    if (!document.hidden) { const r = await greet(); if (r === 'yes' || !O.isConnected) return; n++; if (r) $('[data-wait]', w).textContent = r === 'net' ? 'Бот пока не отвечает. Проверьте интернет.' : 'Жду, когда вы нажмёте «Запустить» в чате с ботом.'; }
+    if (n < 60) setTimeout(look, 3000); else { going = 0; $('[data-wait]', w).textContent = 'Подключения пока нет. Откройте бота ещё раз и нажмите «Запустить».'; }
+  };
+  O.onclick = () => { st.tg = { ...st.tg, k, on: 0, w: 1, t: Date.now() }; save(); n = 0; if (!going) { going = 1; setTimeout(look, 2000); } };
+}
+const autoHtml = () => `<h2>Копия в Telegram</h2><p>${hooked() ? 'Бот сам присылает копию в ваш чат с ним в дни занятий.' : 'Подключите бота, и в дни занятий он сам будет присылать копию в ваш чат.'} Если с телефоном что-то случится, откройте на новом последнюю ссылку из этого чата, лучше в обычном браузере, а не внутри Telegram.</p><p>${owner()}</p>
+  <div class="act">${hooked() ? `${mayCopy() ? '<button class="go" data-now>Отправить сейчас</button>' : ''}${tgErr && mayCopy() ? '<a class="ghost" data-tg2>Отправить самому</a>' : ''}<button data-off>Отключить бота</button>` : '<button class="go" data-bot>Подключить бота</button>'}</div><p class="note2" data-say2 role="status">${copyNote()}</p>`;
+const autoBind = () => {
+  const N = $('[data-now]'), F = $('[data-off]');
+  if (N) N.onclick = async () => { if (N.disabled) return; N.disabled = true; note2('Отправляю…'); const ok = await sendCopy(true); N.disabled = false; if (ok) note2('Копия отправлена в чат.'); else if (tgErr) redraw(); else if (hooked()) note2('Копия только что ушла. Попробуйте через минуту.'); };
+  if (F) F.onclick = async () => { F.disabled = true; const r = await hook('off'); if (!r.ok) { F.disabled = false; return note2('Бот не отвечает. Отключить копии можно и в чате: отправьте ему /stop.'); } st.tg = { ...st.tg, on: 0, w: 0, t: Date.now() }; save(); redraw(); note2('Бот отключён. Прежние копии остались в чате.'); };
+};
+const copyHtml = () => auto ? autoHtml() : bot ? `<h2>Копия в Telegram</h2><p>Раз в день после занятий сайт предложит отправить копию боту, она останется в вашем чате с ним. Если с телефоном что-то случится, откройте на новом последнюю ссылку из этого чата, лучше в обычном браузере, а не внутри Telegram.</p><p>${owner()}</p>
+  <div class="act">${mayCopy() && linked() ? '<a class="go" data-tg2>Отправить копию</a>' : ''}<button class="${mayCopy() && linked() ? '' : 'go'}" data-bot>${linked() ? 'Как это работает' : 'Подключить бота'}</button></div><p class="note2" data-say2>${copyNote()}</p>` : '';
 
 /* ---------- Ссылка ---------- */
 // После «#in=» сервер ничего не видит: эта часть адреса остаётся в браузере
@@ -1118,13 +1175,13 @@ if (solo) addEventListener('storage', e => {
 const KEY = 'proyavka-1', PASS = 80;
 const pad = n => String(n).padStart(2, '0'), dayOf = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
-const fresh = () => ({ v: 1, ep: 0, ex: {}, days: {}, rev: [], off: {}, set: { pace: 1, lang: 'es', t: 0 }, loci: { t: 0, v: [] }, plan: null, me: null, bk: null });
+const fresh = () => ({ v: 1, ep: 0, ex: {}, days: {}, rev: [], off: {}, set: { pace: 1, lang: 'es', t: 0 }, loci: { t: 0, v: [] }, plan: null, me: null, bk: null, tg: null });
 let st;
 
 // Слияние двух состояний: берём лучшее, ничего не теряем
 const newer = (a, b) => (b?.t || 0) > (a?.t || 0) ? b : a || null;
 function merge(a, b) {
-  if (!b || b.v !== 1) return a; if ((a.ep || 0) !== (b.ep || 0)) return { ...fresh(), ...(a.ep > b.ep ? a : b), me: newer(a.me, b.me) };
+  if (!b || b.v !== 1) return a; if ((a.ep || 0) !== (b.ep || 0)) return { ...fresh(), ...(a.ep > b.ep ? a : b), me: newer(a.me, b.me), tg: newer(a.tg, b.tg) };
   const o = { ...fresh(), ...a, ex: {}, days: { ...b.days }, off: { ...b.off } };
   for (const k of new Set([...Object.keys(a.ex), ...Object.keys(b.ex || {})])) {
     const x = a.ex[k], y = (b.ex || {})[k]; if (!x || !y) { o.ex[k] = x || y; continue; }
@@ -1135,7 +1192,7 @@ function merge(a, b) {
   for (const i in a.off) o.off[i] = Math.max(a.off[i], o.off[i] || 0);
   const r = new Map((b.rev || []).map(x => [x.id, x])); a.rev.forEach(x => { const y = r.get(x.id); if (!y || x.k >= y.k) r.set(x.id, x); }); o.rev = [...r.values()].filter(x => x.k < 2 || x.s > plus(-30)).slice(-60);
   if ((b.set?.t || 0) > (a.set.t || 0)) o.set = b.set; if ((b.loci?.t || 0) > (a.loci.t || 0)) o.loci = b.loci;
-  if (b.plan && (!a.plan || b.plan.d > a.plan.d)) o.plan = b.plan; o.me = newer(a.me, b.me); o.bk = newer(a.bk, b.bk); return o;
+  if (b.plan && (!a.plan || b.plan.d > a.plan.d)) o.plan = b.plan; o.me = newer(a.me, b.me); o.bk = newer(a.bk, b.bk); o.tg = newer(a.tg, b.tg); return o;
 }
 
 let ref = null, ready = false, busy = false, dirty = false;
@@ -1244,7 +1301,7 @@ function progress() {
     <h2>Все упражнения</h2><div class="all">${Object.entries(GROUPS).map(([g, [t]]) => { const ds = D.filter(d => d.g === g), k = ds.reduce((s, d) => s + lvOk(d.id), 0); return `<div><h3>${t} <small>${k} из ${ds.length * 8}</small></h3>${ds.map(d => `<a href="#${d.id}"><span>${d.name}</span><em>${range(8).map(i => { const v = st.ex[d.id]?.b[i] || 0; return `<i class="${v >= PASS ? 'ok' : v ? 'try' : ''}"></i>`; }).join('')}</em></a>`).join('')}</div>`; }).join('')}</div>
     <div class="act reset"><button data-reset>Начать всё сначала</button></div></section>${meHtml()}`;
   meBind(); copyBar(main, 'afterbegin');
-  const b = $('[data-reset]'); let sure = 0; b.onclick = () => { if (!sure) { sure = 1; b.textContent = 'Стереть весь прогресс? Нажмите ещё раз'; return after(5000, () => { sure = 0; b.textContent = 'Начать всё сначала'; }); } st = { ...fresh(), ep: Date.now(), set: st.set, loci: st.loci, me: st.me }; save(); progress(); };
+  const b = $('[data-reset]'); let sure = 0; b.onclick = () => { if (!sure) { sure = 1; b.textContent = 'Стереть весь прогресс? Нажмите ещё раз'; return after(5000, () => { sure = 0; b.textContent = 'Начать всё сначала'; }); } st = { ...fresh(), ep: Date.now(), set: st.set, loci: st.loci, me: st.me, tg: st.tg }; save(); progress(); };
   const sc = $('.scroll'); sc.scrollLeft = sc.scrollWidth;
 }
 
@@ -1330,7 +1387,7 @@ function result(d, l, r, sec, task, review) {
   const q = $('[data-later]'); if (q) q.onclick = () => { st.rev.push({ id: Date.now().toString(36), e: d.id, l, t: task, s: dayOf(), due: [plus(3), plus(6)], k: 0 }); save(); q.disabled = true; q.textContent = 'Отложено, напомню на главной'; };
   const F = $(`.film [data-l="${l}"] small`); if (F && !review) { F.textContent = e.b[l] + ' %'; F.parentNode.classList.toggle('dev', e.b[l] >= PASS); }
   $('.hist').innerHTML = e.h.slice(-20).map(([, lv, v]) => `<i class="${v >= PASS ? 'ok' : ''}" style="height:${Math.max(4, v)}%" title="Уровень ${lv + 1}: ${v} %"></i>`).join('');
-  if (playing()) $('#sheet').scrollTop = 0; else $('#sheet').scrollIntoView({ block: innerWidth < 900 ? 'start' : 'nearest' }); $('[data-b="0"]').focus({ preventScroll: true });
+  if (playing()) $('#sheet').scrollTop = 0; else $('#sheet').scrollIntoView({ block: innerWidth < 900 ? 'start' : 'nearest' }); $('[data-b="0"]').focus({ preventScroll: true }); nudge();
 }
 
 /* ---------- Навигация ---------- */
@@ -1347,7 +1404,7 @@ addEventListener('keydown', e => {
   const o = $$('.opts button', s); if (o.length && /^[1-9]$/.test(e.key)) o[e.key - 1]?.click();
 });
 if (location.hash.startsWith('#in=')) askWho = false;
-st = load(); badge(); route(); connect(); if (askWho) chooser(); else if (closed() && !$('dialog[open]')) gate();
+st = load(); badge(); route(); connect(); if (askWho) chooser(); else if (closed() && !$('dialog[open]')) gate(); botWake();
 // В дороге связь пропадает: после загрузки держим картинки и кубики наготове
 addEventListener('load', () => setTimeout(() => { if (navigator.connection?.saveData) return; preload([...D.map(d => 'c-' + d.id), 'items', 'door', 'king', 'knight', 'lamps', 'match', 's-cork', 's-dark', 's-leather', 's-oak']); three(); }, 2500));
 
