@@ -1046,7 +1046,8 @@ function unpack(o) {
 const torn = () => { const w = ask('<h2 id="askh">Ссылка не читается</h2><p>Похоже, она скопирована не целиком. Скопируйте её заново на первом устройстве: «Прогресс», затем «Перенос на другое устройство».</p><div class="act"><button class="go">Понятно</button></div>'); $('.go', w).onclick = shut; };
 async function bring(raw) {
   const z = String(raw).trim().replace(/^.*#in=/s, ''); if (z[0] !== 'p') { let x; try { x = unpack(await unzip(z)); } catch { return torn(); } return offer(x); }
-  let u; try { u = un64(z.slice(1)); } catch { return torn(); } if (u.length < 45 || !vault) return torn();
+  let u; try { u = un64(z.slice(1)); } catch { return torn(); } if (u.length < 45) return torn();
+  if (!vault) { $('.go', ask('<h2 id="askh">Здесь ссылку не открыть</h2><p>Профиль в ней под паролем, а расшифровать его в этом окне нельзя. Откройте ссылку в обычном браузере: Chrome, Safari, Edge или Firefox.</p><div class="act"><button class="go">Понятно</button></div>')).onclick = shut; return; }
   const salt = b64(u.slice(0, 16)), open = async l => ({ x: unpack(await unzip(await unwrap(u, l))), l }); if (lock?.s === salt) try { const g = await open(lock); return offer(g.x, g.l); } catch { return torn(); }
   secret({ h: 'Перенести прогресс', text: 'Профиль в этой ссылке под паролем. Введите тот, что стоит на нём на первом устройстве.', go: 'Открыть', wrong: 'Пароль не подошёл. Если он точно верный, скопируйте ссылку заново: возможно, она не целая.', test: async pw => open(await makeLock(pw, salt)), next: g => offer(g.x, g.l), more: [['Отмена', shut]] });
 }
