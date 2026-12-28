@@ -2401,7 +2401,10 @@ function idle(d, l) {
 let seat, lamp;
 const awake = on => { lamp?.release().catch(() => {}); lamp = null; if (on && small.matches) navigator.wakeLock?.request('screen').then(w => { if (run) lamp = w; else w.release(); }, () => {}); };
 // Пока упражнение идёт, кнопки выхода нет нарочно: попытку нужно довести до конца. Она появляется вместе с результатом
-const QUIT = '<button class="quit" data-quit aria-label="Выйти на главный экран"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 4L20 20M20 4L4 20" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg>Выйти</button>';
+// Откуда открыли упражнение: «Выйти» возвращает туда же. Со вкладки «Упражнения» — на неё, в тот же раздел, из остальных мест — на «Сегодня»
+let cameFrom = 'home'; try { cameFrom = sessionStorage.getItem('from') || 'home'; } catch { /* вкладка не помнит */ }
+const goneTo = h => { cameFrom = /^drills/.test(h) ? 'drills' : 'home'; if (cameFrom === 'drills') wk = null; try { sessionStorage.setItem('from', cameFrom); } catch { /* вкладка не помнит */ } };
+const quitBtn = () => '<button class="quit" data-quit aria-label="' + (cameFrom === 'drills' ? 'Выйти к упражнениям' : 'Выйти на главный экран') + '"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 4L20 20M20 4L4 20" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg>Выйти</button>';
 /* Во весь экран: на месте остаётся одно рабочее поле. Сначала просим настоящий полный экран, а где его нет (айфон, встроенная страница), поле просто занимает всё окно.
    Попытку это не прерывает: меняется только вид, задание и время идут дальше */
 const WIDE = [['Во весь экран', 'M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15'], ['Свернуть', 'M9 4V9H4M20 9H15V4M15 20V15H20M4 15H9V20']], isWide = () => root.classList.contains('wide');
@@ -2478,7 +2481,7 @@ function result(d, l, r, sec, task, review, own1) {
   if (inDay) B.splice(0, 9, nextW ? [`Дальше: ${DM[nextW].name}`, () => hop(nextW)] : ['Завершить тренировку', () => { wk = null; hop('progress'); }], B[own1 && ok ? 1 : 0]);
   const head = up > had ? `Новое звание: ${RANKS[up][1].toLowerCase()}` : review ? ok ? 'Помните' : 'Часть стёрлась' : ok ? held ? 'Уровень закреплён' : 'Уровень сдан' : s >= 50 ? 'Почти' : 'Пока рано';
   const again = ok && !review && !own1 && !!soft(d.id, l), tip = (rec1 ? ' Личный рекорд времени.' : best && !again ? ' Лучший результат на этом уровне.' : !ok && !review ? ` Чтобы ${held ? 'закрепить' : 'сдать'}, нужно ${PASS} %.` : '') + (again ? ' Закрепите его в другой день.' : review ? next1 ? ` ${ok ? `Спрошу ещё раз ${dayTxt(next1)}` : 'Завтра спрошу ещё раз'}.` : ' Больше спрашивать не буду.' : '') + (!inDay ? '' : wk?.again ? ` Тренировка дня: ${dayIds().indexOf(d.id) + 1} из ${dayIds().length}.` : nextW ? ` Тренировка дня: сделано ${dayIds().filter(doneToday).length} из ${dayIds().length}.` : ' Тренировка дня пройдена.');
-  awake(); $('.bar')?.setAttribute('hidden', ''); $('.skip')?.remove(); $('.ptop').insertAdjacentHTML('beforeend', QUIT); $('[data-quit]').onclick = () => { wk = null; hop('home'); };
+  awake(); $('.bar')?.setAttribute('hidden', ''); $('.skip')?.remove(); $('.ptop').insertAdjacentHTML('beforeend', quitBtn()); $('[data-quit]').onclick = () => { wk = null; hop(cameFrom === 'drills' ? toDrills().slice(1) : 'home'); };
   $('#stage').insertAdjacentHTML('beforebegin', `<div class="res ${ok ? 'ok' : ''}" role="status"><strong role="img" aria-label="${s} %"><span data-n>${s}</span><small> %</small></strong><div><h2>${head}</h2><p>${r.note}.${tip}</p></div>${ok ? '<span class="stamp">Сдано</span>' : ''}<div class="act">${B.map((b, i) => `<button class="${i ? '' : 'go'}" data-b="${i}">${b[0]}</button>`).join('')}${more || review && next1 && !ok ? '<button data-later></button>' : ''}</div></div>`);
   B.forEach((b, i) => $(`[data-b="${i}"]`).onclick = b[1]);
   const N = $('[data-n]'); if (!calm && s) { let j = 0; const t = every(30, () => { j++; N.textContent = Math.round(s * Math.min(1, j / 15)); if (j >= 15) halt(t); }); anim($('.res .stamp'), [{ opacity: 0, transform: 'rotate(-24deg) scale(2.6)' }, { opacity: 1, transform: 'rotate(-7deg) scale(1)' }], { duration: 240, delay: 420, easing: 'cubic-bezier(.5,0,.9,.6)' }); }
@@ -2494,7 +2497,7 @@ function route(keep) {
   const F = keep === true && $('.film [data-l][aria-pressed=true]'), stay = F ? +F.dataset.l : undefined; // данные обновились с другого устройства: выбранный уровень не сбиваем
   if (location.hash.startsWith('#in=')) { const x = location.hash; try { history.replaceState(null, '', '#home'); } catch { location.hash = 'home'; } setTimeout(bring, 0, x); }
   if (location.hash === '#day') { try { history.replaceState(null, '', '#home'); } catch { location.hash = 'home'; } setTimeout(strayed, 0); } // кнопка в напоминании бота
-  stopAll(); run = null; cur = null; awake(); root.classList.remove('run'); const h = location.hash.slice(1), d = DM[h], go = want; want = 0;
+  stopAll(); run = null; cur = null; awake(); root.classList.remove('run'); const h = location.hash.slice(1), d = DM[h], go = want; want = 0; if (!d) goneTo(h);
   $$('nav a').forEach(a => { const on = a.hash === '#' + (d || /^(drills|words)/.test(h) ? 'drills' : ['methods', 'book', 'progress'].includes(h) ? h : 'home'); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   if (d) { if (wk && !wk.ids.includes(h)) wk = null; const x = pend; pend = null; drill(d, x ? x.l : go ? MY : stay); if (x) start(d, x.l, x); else if (go === 2 && mine(h)) start(d, MY); } else if (/^drills/.test(h)) drillsTab(h.slice(7) || 'all'); else ({ methods, book, progress, words: vocab }[h] || home)(); if (!d) wide(false);
   if (keep !== true) scrollTo(0, 0);
