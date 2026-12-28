@@ -359,8 +359,10 @@ const FACE = {
 const LATE = ['skin', 'wr', 'hat']; // появились позже: в старых портретах их нет, и это значит «первый вариант»
 const FIT = Object.keys(FACE).filter(k => !LATE.includes(k)); // черты для «Фоторобота»: больше 11 не помещается на телефон, а шляпа закрыла бы причёску
 const hairSet = f => f.sex ? [4, 5, 6, 7, 9, 10, 12, 13] : [0, 1, 2, 3, 4, 8, 11];
+// Как часто выпадает оттенок кожи у случайного лица, из 20: светлая 11, загорелая 6, смуглая 2, тёмная 1. В редакторе портрета доступны все
+const TONE = [...'00000000000111111223'].map(Number);
 // Чтобы лица были правдоподобными: у молодых нет седины, у пожилых она чаще
-const likely = (f, r) => { if (f.sex) f.beard = 0; if (r(2)) f.glasses = 0; if (r(3)) f.mark = 0; f.hat = r(4) ? 0 : 1 + r(3); if (!f.wr && f.hc === 3) f.hc = [0, 1, 2, 4, 5][r(5)]; if (f.wr === 2 && r(2)) f.hc = 3; return f; };
+const likely = (f, r) => { if (f.sex) f.beard = 0; if (r(2)) f.glasses = 0; if (r(3)) f.mark = 0; f.hat = r(4) ? 0 : 1 + r(3); f.skin = TONE[r(20)]; if (!f.wr && f.hc === 3) f.hc = [0, 1, 2, 4, 5][r(5)]; if (f.wr === 2 && r(2)) f.hc = 3; return f; };
 function newFace(sex = R(2), wr = R(3)) { const f = { sex }; for (const k in FACE) f[k] = R(FACE[k][1].length); f.hair = pick(hairSet(f)); f.wr = wr; return likely(f, R); }
 
 const HEAD = ['M54 104C54 52 146 52 146 104C146 150 124 184 100 184C76 184 54 150 54 104Z', 'M47 108C47 52 153 52 153 108C153 152 130 180 100 180C70 180 47 152 47 108Z',
