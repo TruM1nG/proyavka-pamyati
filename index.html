@@ -1827,9 +1827,11 @@ function local() {
 
 // got — уже открытый прогресс и ключ к нему, если профиль под паролем
 function enter(id, go, got) {
-  stopAll(); run = null; wk = null; pend = null; who.cur = id; lock = got?.l || null; keep(); st = got?.s || load(id); flt = 'all'; try { sessionStorage.removeItem('flt'); } catch { /* без памяти о фильтре */ }
+  if (id !== who.cur) partOff(); stopAll(); run = null; wk = null; pend = null; who.cur = id; lock = got?.l || null; keep(); st = got?.s || load(id); flt = 'all'; try { sessionStorage.removeItem('flt'); } catch { /* без памяти о фильтре */ }
   clearTimeout(tgT); tgErr = ''; tgNext = 0; looked = 0; badge(); if (go && location.hash !== '#' + go) location.hash = go; else route(); if (closed()) gate(); botWake(); seeSoon();
 }
+// Уходим из профиля: то, что бот о нём ещё не знает, отправляем сейчас, а не когда профиль откроют снова
+const partOff = () => { if (closed() || !who.list.some(p => p.id === who.cur)) return; if (unsent()) sendCopy(); dayNow(); seeNow(); };
 const drop = id => { if (id === who.cur && hooked()) hook('off'); seeGone(id); box.del(key(id)); keep(l => { const o = l.filter(p => p.id !== id); return o.length ? o : [blank('')]; }); if (id !== who.cur) return chooser(); shut(); enter(who.list[0].id, 'home'); };
 function badge() {
   if (!solo) return; let b = $('nav .me'); if (!b) { $('nav').insertAdjacentHTML('beforeend', '<button class="me"></button>'); b = $('nav .me'); b.onclick = chooser; }
@@ -1872,7 +1874,7 @@ function editor(p) {
   $('form', w).onsubmit = e => {
     e.preventDefault(); const n = N.value.trim(), a = A.value.trim(), b = $('#bio').value.trim().replace(/\n{3,}/g, '\n\n'); if (!n && (!p || o.n)) return bad(N, 'Напишите имя.'); if (a && !(/^\d+$/.test(a) && +a >= 1 && +a <= 120)) return bad(A, 'Возраст — число от 1 до 120.');
     if (p) { shut(); setMe({ n, f, a: +a, b }); if (bot && !o.n && !linked()) botStep(); return; }
-    const q = blank(uid(), n, f); box.put(key(q.id), JSON.stringify({ ...fresh(), me: { a: +a, b, t: Date.now() } })); keep(l => [...l, q]); askWho = false; lock = null; who.cur = q.id; shut(); enter(q.id, 'home'); if (bot) botStep();
+    const q = blank(uid(), n, f); box.put(key(q.id), JSON.stringify({ ...fresh(), me: { a: +a, b, t: Date.now() } })); keep(l => [...l, q]); partOff(); askWho = false; lock = null; who.cur = q.id; shut(); enter(q.id, 'home'); if (bot) botStep();
   };
 }
 
@@ -1980,10 +1982,11 @@ async function hook(op, more) {
   try { return await (await fetch(HOOK, { method: 'POST', body: JSON.stringify({ op, k: st.tg?.k, ...more }), signal: c.signal, credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true })).json(); } catch { return { ok: false, e: 'net' }; } finally { clearTimeout(t); }
 }
 async function sendCopy(now) {
-  clearTimeout(tgT); if (tgBusy || !hooked() || !(now === true ? mayCopy() : unsent())) return false; tgBusy = true;
+  clearTimeout(tgT); if (tgBusy && hooked() && unsent()) tgT = setTimeout(sendCopy, 3e3); // ещё идёт копия другого профиля
+  if (tgBusy || !hooked() || !(now === true ? mayCopy() : unsent())) return false; tgBusy = true;
   const id = who.cur, l = lock, k = st.tg.k, e = st.ep, t = Date.now(), more = { k, n: own().n, d: dayOf(), f: (st.tg.e ?? e) !== e ? 1 : 0 }; let r = { ok: false, e: 'net' };
-  // Пока копия упаковывалась, могли открыть другой профиль или сменить пароль: такую не отправляем
-  try { const { url } = await pack(st, me(), 3950); if (who.cur !== id || lock !== l) return false; r = await hook('copy', { ...more, p: url.slice(url.indexOf('#in=') + 4) }); } finally { tgBusy = false; }
+  // Пока копия упаковывалась, могли сменить пароль: такую не отправляем. Если открыли другой профиль, копия прежнего всё равно уходит, под его ключом и паролем
+  try { const { url } = await pack(st, me(), 3950); if (who.cur === id && lock !== l) return false; r = await hook('copy', { ...more, p: url.slice(url.indexOf('#in=') + 4) }); } finally { tgBusy = false; }
   if (who.cur !== id || st.tg?.k !== k) return r.ok; // пока копия шла, открыли другой профиль
   if (r.ok) { tgErr = ''; tgNext = t + 3e5; st.bk = { t, q: '' }; if (st.tg.e !== e) st.tg = { ...st.tg, e, t }; save(); $('.copy')?.remove(); nudge(); }
   else if (r.e === 'nolink') { tgErr = ''; st.tg = { ...st.tg, on: 0, w: 0, t }; save(); redraw(); }
@@ -2000,7 +2003,7 @@ if (auto) document.addEventListener('visibilitychange', () => { if (!document.hi
 // Что именно хранит бот, сказано в remNote: если меняется состав, меняйте и этот текст.
 let bot2 = box.get('proyavka-bot2') === '1', looked = 0, dayT = 0, dayBusy = false;
 const remOn = () => hooked() && st.tg.h >= 0, clockOf = h => `${pad(Math.floor(h / 60))}:${pad(h % 60)}`, zoneNow = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
-const remNote = 'Для напоминаний бот хранит имя профиля, выбранное время, часовой пояс, день последнего занятия и сколько упражнений дня сделано. Владелец бота может это увидеть.';
+const remNote = 'Бот хранит имя профиля, а для напоминаний ещё выбранное время, часовой пояс, день последнего занятия и сколько упражнений дня сделано. Владелец бота может это увидеть.';
 const remPick = h => `<select data-rem>${[...new Set([...range(36).map(i => 360 + i * 30), ...(h >= 0 ? [h] : [])])].sort((a, b) => a - b).map(v => `<option value="${v}" ${v === h ? 'selected' : ''}>${clockOf(v)}</option>`).join('')}<option value="-1" ${h === -1 ? 'selected' : ''}>Не напоминать</option></select>`;
 function know(r) {
   let now = false; if (r.v >= 2 && !bot2) { bot2 = now = true; box.put('proyavka-bot2', '1'); }
@@ -2009,7 +2012,7 @@ function know(r) {
 }
 // Время могли поменять в чате, поэтому сверяемся при открытии сайта
 async function sync() {
-  if (!(hooked() || SEE && !bot2) || Date.now() - looked < 6e5) return; looked = Date.now(); const id = who.cur, k = st.tg?.k, r = await hook('check', { k: k || b64(dice16(32)) });
+  if (!(hooked() || SEE && !bot2) || Date.now() - looked < 6e5) return; looked = Date.now(); const id = who.cur, k = st.tg?.k, r = await hook('check', { k: k || b64(dice16(32)), ...(hooked() && { n: own().n }) });
   if (who.cur !== id || st.tg?.k !== k) return; if (!r.ok) { looked = 0; return; } know(r); dayNow();
 }
 async function dayNow() {
@@ -2049,7 +2052,7 @@ async function gadget() {
 }
 let seeT = 0, seeBusy = false;
 async function seeNow() {
-  clearTimeout(seeT); if (!SEE || seeBusy || closed() || askWho) return; const id = who.cur, p = me(), [t0, s0] = seeBox().s[id] || [0, ''], sig = `${changed()}|${p.n || ''}`, now = Date.now(); if (sig === s0 && now - t0 < 18e5) return;
+  clearTimeout(seeT); if (!SEE || closed() || askWho) return; if (seeBusy) { seeT = setTimeout(seeNow, 3e3); return; } const id = who.cur, p = me(), [t0, s0] = seeBox().s[id] || [0, ''], sig = `${changed()}|${p.n || ''}`, now = Date.now(); if (sig === s0 && now - t0 < 18e5) return;
   const days = Object.values(st.days), x = D.filter(d => st.ex[d.id]?.n).map(d => [d.id, lvOk(d.id), st.ex[d.id].n]), more = { n: p.n || '', l: lastOf(st), o: [total(), D.length * 8, days.length, Math.round(days.reduce((s, d) => s + d[1], 0) / 60)], x }; seeBusy = true;
   try { const [k, v] = await Promise.all([seeKey(id), gadget()]), r = await hook('seen', { ...more, k, v }); if (r.ok && who.list.some(q => q.id === id)) { const o = seeBox(); o.s[id] = [now, sig]; box.put('proyavka-seen', JSON.stringify(o)); } } catch { /* уйдёт в следующий раз */ } finally { seeBusy = false; }
 }
@@ -2060,7 +2063,7 @@ if (SEE) { document.addEventListener('visibilitychange', () => document.hidden ?
 
 // Нажал ли человек «Запустить»: бот к этому времени уже знает отпечаток ключа
 async function greet() {
-  if (looking) return ''; looking = true; const id = who.cur, k = st.tg.k, r = await hook('check'); looking = false;
+  if (looking) return ''; looking = true; const id = who.cur, k = st.tg.k, r = await hook('check', { n: own().n }); looking = false;
   if (who.cur !== id || st.tg?.k !== k || st.tg.on) return ''; if (!r.ok) return 'net'; if (!r.on) return 'no';
   st.tg = { ...st.tg, on: 1, w: 0, s: '', t: Date.now() }; tgErr = ''; know(r); save(); dayNow(); $('.copy')?.remove(); redraw(); const D0 = $('dialog.ask'), first = sendCopy(true);
   if (!run && (!D0?.open || $('[data-open]', D0))) {
@@ -2105,7 +2108,7 @@ async function botLink() {
     if (!document.hidden) { const r = await greet(); if (r === 'yes' || !O.isConnected) return; n++; if (r) $('[data-wait]', w).textContent = r === 'net' ? 'Бот пока не отвечает. Проверьте интернет.' : 'Жду, когда вы нажмёте «Запустить» в чате с ботом.'; }
     if (n < 60) setTimeout(look, 3000); else { going = 0; $('[data-wait]', w).textContent = 'Подключения пока нет. Откройте бота ещё раз и нажмите «Запустить».'; }
   };
-  O.onclick = () => { st.tg = { ...st.tg, k, on: 0, w: 1, t: Date.now() }; save(); n = 0; if (!going) { going = 1; setTimeout(look, 2000); } };
+  O.onclick = () => { st.tg = { ...st.tg, k, on: 0, w: 1, t: Date.now() }; save(); hook('check', { n: own().n }); /* бот назовёт профиль по имени */ n = 0; if (!going) { going = 1; setTimeout(look, 2000); } };
 }
 const remHtml = () => !bot2 ? '' : `<h2>Напоминания</h2><p>${hooked() ? 'Бот напишет, если к этому времени тренировка дня не закончена.' : 'Подключите бота в Telegram, и он напишет, если к выбранному времени тренировка дня не закончена. Без Telegram можно добавить событие в календарь.'}</p>
   ${hooked() ? `<label class="when">Когда напоминать ${remPick(st.tg.h ?? -1)}</label><p class="note2" data-say3 role="status"></p><p>${remNote}</p>` : '<div class="act"><button class="go" data-bot2>Выбрать время</button></div>'}`;
@@ -2126,16 +2129,16 @@ const pipe = async (u, z) => new Uint8Array(await new Response(new Blob([u]).str
 const zip = async o => { const u = new TextEncoder().encode(JSON.stringify(o)); return window.CompressionStream ? 'z' + b64(await pipe(u, new CompressionStream('deflate'))) : 'j' + b64(u); };
 const unzip = async s => { const u = un64(s.slice(1)); return JSON.parse(new TextDecoder().decode(s[0] === 'z' ? await pipe(u, new DecompressionStream('deflate')) : u)); };
 // Под паролем: соль, вектор и шифр того же сжатого текста
-const wrap = async z => { if (!lock) return z; const u = un64(z.slice(1)), t = new Uint8Array(u.length + 1); t[0] = z.charCodeAt(0); t.set(u, 1); const [iv, d] = await hide(t, lock); return 'p' + b64(new Uint8Array([...un64(lock.s), ...iv, ...d])); };
+const wrap = async (z, l) => { if (!l) return z; const u = un64(z.slice(1)), t = new Uint8Array(u.length + 1); t[0] = z.charCodeAt(0); t.set(u, 1); const [iv, d] = await hide(t, l); return 'p' + b64(new Uint8Array([...un64(l.s), ...iv, ...d])); };
 const unwrap = async (u, l) => { const t = await reveal(u.slice(16, 28), u.slice(28), l); return String.fromCharCode(t[0]) + b64(t.slice(1)); };
 const dnum = d => Date.UTC(+d.slice(0, 4), d.slice(5, 7) - 1, +d.slice(8)) / 864e5, dstr = n => new Date(n * 864e5).toISOString().slice(0, 10);
 const LINK = 4000; // длиннее мессенджеры режут сообщение на части
-async function pack(s, p, max = LINK) {
+async function pack(s, p, max = LINK, l = lock) {
   const days = Object.keys(s.days).sort(), edge = dnum(plus(-140)), cal = m => { let q = 0; return days.flatMap(d => { const x = dnum(d), g = x - q, [c, t] = s.days[d]; q = x; return thin && x < edge ? [g, 1, 0] : [g, c, Math.round(t / m) * m]; }); }, rev = s.rev.filter(r => r.k < 2 && r.t).sort((a, b) => a.due[a.k] < b.due[b.k] ? -1 : 1);
   const q0 = own(p, s), o = { v: 1, n: q0.n, i: [q0.a, q0.b, q0.t], u: p.u || '', f: q0.f ? [q0.f.sex, ...Object.keys(FACE).map(k => q0.f[k] || 0)] : 0, o: s.off, s: s.set, c: s.loci, p: s.plan, h: s.fav, m: minePack(s.my) };
   const base = location.protocol.startsWith('http') && solo ? location.href.split(/[?#]/)[0] : SITE, ex = h => Object.fromEntries(Object.entries(s.ex).map(([k, e]) => [k, [e.b, e.n, e.l, e.m, h ? e.h.slice(-h) : [], ...(Object.keys(e.d || {}).length ? [e.d] : [])]]));
   // Не помещается — сначала короче история попыток, потом минуты вместо секунд, затем ссылка идёт без истории, дней ответов в картотеке и своих связок к словам, и только потом выпадает часть отложенных заданий. Последнее средство — старые дни занятий без минут
-  let url = '', n = rev.length, bare = 0, thin = 0; const lean = r => !bare || !r.t.c ? r : { ...r, t: r.t.a ? { a: r.t.a, b: r.t.b } : { ...r.t, c: r.t.c.map(() => '') } }, make = async (h, m) => { url = `${base}#in=${await wrap(await zip({ ...o, x: ex(h), d: cal(m), l: lexPack(s.lx, bare), r: rev.slice(0, n).map(lean) }))}`; return url.length <= max; };
+  let url = '', n = rev.length, bare = 0, thin = 0; const lean = r => !bare || !r.t.c ? r : { ...r, t: r.t.a ? { a: r.t.a, b: r.t.b } : { ...r.t, c: r.t.c.map(() => '') } }, make = async (h, m) => { url = `${base}#in=${await wrap(await zip({ ...o, x: ex(h), d: cal(m), l: lexPack(s.lx, bare), r: rev.slice(0, n).map(lean) }), l)}`; return url.length <= max; };
   for (const [h, m] of [[8, 1], [3, 1], [1, 1], [1, 60], [1, 300], [0, 300]]) if (await make(h, m)) return { url, cut: 0 };
   bare = 1; while (!await make(0, 300)) { if (n) n -= n > 4 ? 3 : 1; else if (thin) break; else thin = 1; }
   return { url, cut: rev.length - n };
@@ -2178,10 +2181,10 @@ function offer(x, l = null) {
   const join = (a, b, mine) => JSON.parse(JSON.stringify(merge(a, { ...b, ep: a.ep, me: mine ? b.me : null }))), B = [], nm = p => `«${esc(nameOf(p))}»`, save1 = async (id, s, k) => { await queue; box.put(key(id), k ? await seal(JSON.stringify(s), k) : JSON.stringify(s)); };
   const same = solo && who.list.find(p => p.u === x.u), empty = solo && who.list.length === 1 && !sealed(who.cur) && !lastOf(st) && !Object.keys(st.days).length;
   const into = p => async () => {
-    const mine = p.u === x.u, put = async (s0, k) => { if (mine && (x.s.me?.t || 0) > (s0.me?.t || 0)) keep(q => q.map(y => y.id === p.id ? { ...y, n: x.n || y.n, f: x.f } : y)); const s = join(s0, x.s, mine); await save1(p.id, s, k); askWho = false; lock = k; who.cur = p.id; shut(); enter(p.id, 0, { s, l: k }); };
+    const mine = p.u === x.u, put = async (s0, k) => { if (mine && (x.s.me?.t || 0) > (s0.me?.t || 0)) keep(q => q.map(y => y.id === p.id ? { ...y, n: x.n || y.n, f: x.f } : y)); const s = join(s0, x.s, mine); await save1(p.id, s, k); if (p.id !== who.cur) partOff(); askWho = false; lock = k; who.cur = p.id; shut(); enter(p.id, 0, { s, l: k }); };
     const b = sealed(p.id), here = p.id === who.cur; if (!b) return put(here ? st : load(p.id), null); if (here && lock) return put(st, lock); if (l?.s === b.s) try { return put(await unseal(b, l), l); } catch { /* пароль уже другой */ } unlock(p, g => put(g.s, g.l));
   };
-  const add = async (p, s) => { s.bk = { t: 0, q: dayOf() }; await save1(p.id, s, l); keep(q => q.some(y => y.id === p.id) ? q.map(y => y.id === p.id ? p : y) : [...q, p]); askWho = false; lock = l; who.cur = p.id; shut(); enter(p.id, 0, { s, l }); };
+  const add = async (p, s) => { s.bk = { t: 0, q: dayOf() }; await save1(p.id, s, l); keep(q => q.some(y => y.id === p.id) ? q.map(y => y.id === p.id ? p : y) : [...q, p]); if (p.id !== who.cur) partOff(); askWho = false; lock = l; who.cur = p.id; shut(); enter(p.id, 0, { s, l }); };
   if (!solo) B.push(['Добавить к моему прогрессу', () => { const m = st.me || (x.s.me && { ...x.s.me, n: x.n, f: x.f }) || null; st = { ...join(st, x.s), me: m }; save(); shut(); route(); }]);
   else if (same) B.push([`Обновить ${nm(same)}`, into(same)]);
   else if (empty) B.push(['Продолжить здесь', () => add({ ...me(), n: x.n || me().n, f: x.f, u: x.u }, join(st, x.s, true))]);
@@ -4107,9 +4110,10 @@ function local() {
   const l = lock, k = key(), t = JSON.stringify(st); queue = queue.then(async () => { const v = await seal(t, l); if (sealedAt(k)?.s === l.s) box.put(k, v); }).catch(() => {  });
 }
 function enter(id, go, got) {
-  stopAll(); run = null; wk = null; pend = null; who.cur = id; lock = got?.l || null; keep(); st = got?.s || load(id); flt = 'all'; try { sessionStorage.removeItem('flt'); } catch {  }
+  if (id !== who.cur) partOff(); stopAll(); run = null; wk = null; pend = null; who.cur = id; lock = got?.l || null; keep(); st = got?.s || load(id); flt = 'all'; try { sessionStorage.removeItem('flt'); } catch {  }
   clearTimeout(tgT); tgErr = ''; tgNext = 0; looked = 0; badge(); if (go && location.hash !== '#' + go) location.hash = go; else route(); if (closed()) gate(); botWake(); seeSoon();
 }
+const partOff = () => { if (closed() || !who.list.some(p => p.id === who.cur)) return; if (unsent()) sendCopy(); dayNow(); seeNow(); };
 const drop = id => { if (id === who.cur && hooked()) hook('off'); seeGone(id); box.del(key(id)); keep(l => { const o = l.filter(p => p.id !== id); return o.length ? o : [blank('')]; }); if (id !== who.cur) return chooser(); shut(); enter(who.list[0].id, 'home'); };
 function badge() {
   if (!solo) return; let b = $('nav .me'); if (!b) { $('nav').insertAdjacentHTML('beforeend', '<button class="me"></button>'); b = $('nav .me'); b.onclick = chooser; }
@@ -4147,7 +4151,7 @@ function editor(p) {
   $('form', w).onsubmit = e => {
     e.preventDefault(); const n = N.value.trim(), a = A.value.trim(), b = $('#bio').value.trim().replace(/\n{3,}/g, '\n\n'); if (!n && (!p || o.n)) return bad(N, 'Écrivez un nom.'); if (a && !(/^\d+$/.test(a) && +a >= 1 && +a <= 120)) return bad(A, 'L’âge est un nombre de 1 à 120.');
     if (p) { shut(); setMe({ n, f, a: +a, b }); if (bot && !o.n && !linked()) botStep(); return; }
-    const q = blank(uid(), n, f); box.put(key(q.id), JSON.stringify({ ...fresh(), me: { a: +a, b, t: Date.now() } })); keep(l => [...l, q]); askWho = false; lock = null; who.cur = q.id; shut(); enter(q.id, 'home'); if (bot) botStep();
+    const q = blank(uid(), n, f); box.put(key(q.id), JSON.stringify({ ...fresh(), me: { a: +a, b, t: Date.now() } })); keep(l => [...l, q]); partOff(); askWho = false; lock = null; who.cur = q.id; shut(); enter(q.id, 'home'); if (bot) botStep();
   };
 }
 const LOOK = [['Visage', ['sex', 'shape', 'skin', 'wr', 'mark'], 'M12 3C7 3 5 7 5 11c0 6 4 10 7 10s7-4 7-10c0-4-2-8-7-8zM9 11v.5M15 11v.5M9.500 16q2.500 1.600 5 0'], ['Cheveux', ['hair', 'hc'], 'M4 20C3 9 6 3 12 3s9 6 8 17M7.500 13Q13 12 14 7.500q.5 4 2.500 5.500M7.500 13v3q1 4 4.500 5 3.500-1 4.500-5v-3'], ['Yeux', ['eyes', 'brows', 'glasses'], 'M2 13q10-11 20 0-10 10-20 0zM12 10a3 3 0 1 0 .1 0M4 6q8-5 16 0'], ['Nez et bouche', ['nose', 'mouth', 'beard'], 'M12 3v5q-3 4-1 4.500h2M4 17q4-3 8-1 4-2 8 1-8 7-16 0zM4 17h16'], ['Tenue', ['hat', 'cloth'], 'M8 4L2 8l2.500 5L7 12v9h10v-9l2.500 1L22 8l-6-4q-4 4-8 0z']];
@@ -4237,9 +4241,10 @@ async function hook(op, more) {
   try { return await (await fetch(HOOK, { method: 'POST', body: JSON.stringify({ op, k: st.tg?.k, ...more }), signal: c.signal, credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true })).json(); } catch { return { ok: false, e: 'net' }; } finally { clearTimeout(t); }
 }
 async function sendCopy(now) {
-  clearTimeout(tgT); if (tgBusy || !hooked() || !(now === true ? mayCopy() : unsent())) return false; tgBusy = true;
+  clearTimeout(tgT); if (tgBusy && hooked() && unsent()) tgT = setTimeout(sendCopy, 3e3);
+  if (tgBusy || !hooked() || !(now === true ? mayCopy() : unsent())) return false; tgBusy = true;
   const id = who.cur, l = lock, k = st.tg.k, e = st.ep, t = Date.now(), more = { k, n: own().n, d: dayOf(), f: (st.tg.e ?? e) !== e ? 1 : 0 }; let r = { ok: false, e: 'net' };
-  try { const { url } = await pack(st, me(), 3950); if (who.cur !== id || lock !== l) return false; r = await hook('copy', { ...more, p: url.slice(url.indexOf('#in=') + 4) }); } finally { tgBusy = false; }
+  try { const { url } = await pack(st, me(), 3950); if (who.cur === id && lock !== l) return false; r = await hook('copy', { ...more, p: url.slice(url.indexOf('#in=') + 4) }); } finally { tgBusy = false; }
   if (who.cur !== id || st.tg?.k !== k) return r.ok;
   if (r.ok) { tgErr = ''; tgNext = t + 3e5; st.bk = { t, q: '' }; if (st.tg.e !== e) st.tg = { ...st.tg, e, t }; save(); $('.copy')?.remove(); nudge(); }
   else if (r.e === 'nolink') { tgErr = ''; st.tg = { ...st.tg, on: 0, w: 0, t }; save(); redraw(); }
@@ -4251,7 +4256,7 @@ const botWake = () => { if (!auto || closed()) return; if (st.tg?.w && Date.now(
 if (auto) document.addEventListener('visibilitychange', () => { if (!document.hidden) botWake(); else { if (unsent()) sendCopy(); dayNow(); } });
 let bot2 = box.get('proyavka-bot2') === '1', looked = 0, dayT = 0, dayBusy = false;
 const remOn = () => hooked() && st.tg.h >= 0, clockOf = h => `${pad(Math.floor(h / 60))}:${pad(h % 60)}`, zoneNow = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
-const remNote = 'Pour les rappels, le bot conserve le nom du profil, l’heure choisie, le fuseau horaire, le jour de la dernière séance et le nombre d’exercices du jour terminés. Le propriétaire du bot peut le voir.';
+const remNote = 'Le bot conserve le nom du profil et, pour les rappels, l’heure choisie, le fuseau horaire, le jour de la dernière séance et le nombre d’exercices du jour terminés. Le propriétaire du bot peut le voir.';
 const remPick = h => `<select data-rem>${[...new Set([...range(36).map(i => 360 + i * 30), ...(h >= 0 ? [h] : [])])].sort((a, b) => a - b).map(v => `<option value="${v}" ${v === h ? 'selected' : ''}>${clockOf(v)}</option>`).join('')}<option value="-1" ${h === -1 ? 'selected' : ''}>Pas de rappel</option></select>`;
 function know(r) {
   let now = false; if (r.v >= 2 && !bot2) { bot2 = now = true; box.put('proyavka-bot2', '1'); }
@@ -4259,7 +4264,7 @@ function know(r) {
   redraw(); const C = $('.copy'); if (C) { C.remove(); $('.hero') ? copyBar($('.hero'), 'afterend') : copyBar(main, 'afterbegin'); }
 }
 async function sync() {
-  if (!(hooked() || SEE && !bot2) || Date.now() - looked < 6e5) return; looked = Date.now(); const id = who.cur, k = st.tg?.k, r = await hook('check', { k: k || b64(dice16(32)) });
+  if (!(hooked() || SEE && !bot2) || Date.now() - looked < 6e5) return; looked = Date.now(); const id = who.cur, k = st.tg?.k, r = await hook('check', { k: k || b64(dice16(32)), ...(hooked() && { n: own().n }) });
   if (who.cur !== id || st.tg?.k !== k) return; if (!r.ok) { looked = 0; return; } know(r); dayNow();
 }
 async function dayNow() {
@@ -4293,7 +4298,7 @@ async function gadget() {
 }
 let seeT = 0, seeBusy = false;
 async function seeNow() {
-  clearTimeout(seeT); if (!SEE || seeBusy || closed() || askWho) return; const id = who.cur, p = me(), [t0, s0] = seeBox().s[id] || [0, ''], sig = `${changed()}|${p.n || ''}`, now = Date.now(); if (sig === s0 && now - t0 < 18e5) return;
+  clearTimeout(seeT); if (!SEE || closed() || askWho) return; if (seeBusy) { seeT = setTimeout(seeNow, 3e3); return; } const id = who.cur, p = me(), [t0, s0] = seeBox().s[id] || [0, ''], sig = `${changed()}|${p.n || ''}`, now = Date.now(); if (sig === s0 && now - t0 < 18e5) return;
   const days = Object.values(st.days), x = D.filter(d => st.ex[d.id]?.n).map(d => [d.id, lvOk(d.id), st.ex[d.id].n]), more = { n: p.n || '', l: lastOf(st), o: [total(), D.length * 8, days.length, Math.round(days.reduce((s, d) => s + d[1], 0) / 60)], x }; seeBusy = true;
   try { const [k, v] = await Promise.all([seeKey(id), gadget()]), r = await hook('seen', { ...more, k, v }); if (r.ok && who.list.some(q => q.id === id)) { const o = seeBox(); o.s[id] = [now, sig]; box.put('proyavka-seen', JSON.stringify(o)); } } catch {  } finally { seeBusy = false; }
 }
@@ -4301,7 +4306,7 @@ const seeSoon = (d = 4e3) => { if (!SEE) return; clearTimeout(seeT); seeT = setT
 const seeGone = async id => { if (!SEE) return; const o = seeBox(); if (!o.s[id]) return; delete o.s[id]; box.put('proyavka-seen', JSON.stringify(o)); hook('gone', { k: await seeKey(id) }); };
 if (SEE) { document.addEventListener('visibilitychange', () => document.hidden ? seeNow() : seeSoon()); $('footer p').append(` Le propriétaire du site voit ${seeText}.`); }
 async function greet() {
-  if (looking) return ''; looking = true; const id = who.cur, k = st.tg.k, r = await hook('check'); looking = false;
+  if (looking) return ''; looking = true; const id = who.cur, k = st.tg.k, r = await hook('check', { n: own().n }); looking = false;
   if (who.cur !== id || st.tg?.k !== k || st.tg.on) return ''; if (!r.ok) return 'net'; if (!r.on) return 'no';
   st.tg = { ...st.tg, on: 1, w: 0, s: '', t: Date.now() }; tgErr = ''; know(r); save(); dayNow(); $('.copy')?.remove(); redraw(); const D0 = $('dialog.ask'), first = sendCopy(true);
   if (!run && (!D0?.open || $('[data-open]', D0))) {
@@ -4344,7 +4349,7 @@ async function botLink() {
     if (!document.hidden) { const r = await greet(); if (r === 'yes' || !O.isConnected) return; n++; if (r) $('[data-wait]', w).textContent = r === 'net' ? 'Le bot ne répond pas pour l’instant. Vérifiez votre connexion.' : 'J’attends que vous touchiez « Démarrer » dans la discussion avec le bot.'; }
     if (n < 60) setTimeout(look, 3000); else { going = 0; $('[data-wait]', w).textContent = 'Pas encore connecté. Rouvrez le bot et touchez « Démarrer ».'; }
   };
-  O.onclick = () => { st.tg = { ...st.tg, k, on: 0, w: 1, t: Date.now() }; save(); n = 0; if (!going) { going = 1; setTimeout(look, 2000); } };
+  O.onclick = () => { st.tg = { ...st.tg, k, on: 0, w: 1, t: Date.now() }; save(); hook('check', { n: own().n });  n = 0; if (!going) { going = 1; setTimeout(look, 2000); } };
 }
 const remHtml = () => !bot2 ? '' : `<h2>Rappels</h2><p>${hooked() ? 'Le bot écrira si l’entraînement du jour n’est pas terminé à cette heure.' : 'Connectez le bot Telegram : il écrira si, à l’heure choisie, l’entraînement du jour n’est pas terminé. Sans Telegram, vous pouvez ajouter un événement à votre agenda. Le bot écrit en russe.'}</p>
   ${hooked() ? `<label class="when">Heure du rappel ${remPick(st.tg.h ?? -1)}</label><p class="note2" data-say3 role="status"></p><p>${remNote}</p>` : '<div class="act"><button class="go" data-bot2>Choisir l’heure</button></div>'}`;
@@ -4361,15 +4366,15 @@ const copyHtml = () => auto ? autoHtml() : bot ? `<h2>Copie dans Telegram</h2><p
 const pipe = async (u, z) => new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(z)).arrayBuffer());
 const zip = async o => { const u = new TextEncoder().encode(JSON.stringify(o)); return window.CompressionStream ? 'z' + b64(await pipe(u, new CompressionStream('deflate'))) : 'j' + b64(u); };
 const unzip = async s => { const u = un64(s.slice(1)); return JSON.parse(new TextDecoder().decode(s[0] === 'z' ? await pipe(u, new DecompressionStream('deflate')) : u)); };
-const wrap = async z => { if (!lock) return z; const u = un64(z.slice(1)), t = new Uint8Array(u.length + 1); t[0] = z.charCodeAt(0); t.set(u, 1); const [iv, d] = await hide(t, lock); return 'p' + b64(new Uint8Array([...un64(lock.s), ...iv, ...d])); };
+const wrap = async (z, l) => { if (!l) return z; const u = un64(z.slice(1)), t = new Uint8Array(u.length + 1); t[0] = z.charCodeAt(0); t.set(u, 1); const [iv, d] = await hide(t, l); return 'p' + b64(new Uint8Array([...un64(l.s), ...iv, ...d])); };
 const unwrap = async (u, l) => { const t = await reveal(u.slice(16, 28), u.slice(28), l); return String.fromCharCode(t[0]) + b64(t.slice(1)); };
 const dnum = d => Date.UTC(+d.slice(0, 4), d.slice(5, 7) - 1, +d.slice(8)) / 864e5, dstr = n => new Date(n * 864e5).toISOString().slice(0, 10);
 const LINK = 4000;
-async function pack(s, p, max = LINK) {
+async function pack(s, p, max = LINK, l = lock) {
   const days = Object.keys(s.days).sort(), edge = dnum(plus(-140)), cal = m => { let q = 0; return days.flatMap(d => { const x = dnum(d), g = x - q, [c, t] = s.days[d]; q = x; return thin && x < edge ? [g, 1, 0] : [g, c, Math.round(t / m) * m]; }); }, rev = s.rev.filter(r => r.k < 2 && r.t).sort((a, b) => a.due[a.k] < b.due[b.k] ? -1 : 1);
   const q0 = own(p, s), o = { v: 1, n: q0.n, i: [q0.a, q0.b, q0.t], u: p.u || '', f: q0.f ? [q0.f.sex, ...Object.keys(FACE).map(k => q0.f[k] || 0)] : 0, o: s.off, s: s.set, c: s.loci, p: s.plan, h: s.fav, m: minePack(s.my) };
   const base = location.protocol.startsWith('http') && solo ? location.href.split(/[?#]/)[0] : SITE, ex = h => Object.fromEntries(Object.entries(s.ex).map(([k, e]) => [k, [e.b, e.n, e.l, e.m, h ? e.h.slice(-h) : [], ...(Object.keys(e.d || {}).length ? [e.d] : [])]]));
-  let url = '', n = rev.length, bare = 0, thin = 0; const lean = r => !bare || !r.t.c ? r : { ...r, t: r.t.a ? { a: r.t.a, b: r.t.b } : { ...r.t, c: r.t.c.map(() => '') } }, make = async (h, m) => { url = `${base}#in=${await wrap(await zip({ ...o, x: ex(h), d: cal(m), l: lexPack(s.lx, bare), r: rev.slice(0, n).map(lean) }))}`; return url.length <= max; };
+  let url = '', n = rev.length, bare = 0, thin = 0; const lean = r => !bare || !r.t.c ? r : { ...r, t: r.t.a ? { a: r.t.a, b: r.t.b } : { ...r.t, c: r.t.c.map(() => '') } }, make = async (h, m) => { url = `${base}#in=${await wrap(await zip({ ...o, x: ex(h), d: cal(m), l: lexPack(s.lx, bare), r: rev.slice(0, n).map(lean) }), l)}`; return url.length <= max; };
   for (const [h, m] of [[8, 1], [3, 1], [1, 1], [1, 60], [1, 300], [0, 300]]) if (await make(h, m)) return { url, cut: 0 };
   bare = 1; while (!await make(0, 300)) { if (n) n -= n > 4 ? 3 : 1; else if (thin) break; else thin = 1; }
   return { url, cut: rev.length - n };
@@ -4408,10 +4413,10 @@ function offer(x, l = null) {
   const join = (a, b, mine) => JSON.parse(JSON.stringify(merge(a, { ...b, ep: a.ep, me: mine ? b.me : null }))), B = [], nm = p => `«${esc(nameOf(p))} »`, save1 = async (id, s, k) => { await queue; box.put(key(id), k ? await seal(JSON.stringify(s), k) : JSON.stringify(s)); };
   const same = solo && who.list.find(p => p.u === x.u), empty = solo && who.list.length === 1 && !sealed(who.cur) && !lastOf(st) && !Object.keys(st.days).length;
   const into = p => async () => {
-    const mine = p.u === x.u, put = async (s0, k) => { if (mine && (x.s.me?.t || 0) > (s0.me?.t || 0)) keep(q => q.map(y => y.id === p.id ? { ...y, n: x.n || y.n, f: x.f } : y)); const s = join(s0, x.s, mine); await save1(p.id, s, k); askWho = false; lock = k; who.cur = p.id; shut(); enter(p.id, 0, { s, l: k }); };
+    const mine = p.u === x.u, put = async (s0, k) => { if (mine && (x.s.me?.t || 0) > (s0.me?.t || 0)) keep(q => q.map(y => y.id === p.id ? { ...y, n: x.n || y.n, f: x.f } : y)); const s = join(s0, x.s, mine); await save1(p.id, s, k); if (p.id !== who.cur) partOff(); askWho = false; lock = k; who.cur = p.id; shut(); enter(p.id, 0, { s, l: k }); };
     const b = sealed(p.id), here = p.id === who.cur; if (!b) return put(here ? st : load(p.id), null); if (here && lock) return put(st, lock); if (l?.s === b.s) try { return put(await unseal(b, l), l); } catch {  } unlock(p, g => put(g.s, g.l));
   };
-  const add = async (p, s) => { s.bk = { t: 0, q: dayOf() }; await save1(p.id, s, l); keep(q => q.some(y => y.id === p.id) ? q.map(y => y.id === p.id ? p : y) : [...q, p]); askWho = false; lock = l; who.cur = p.id; shut(); enter(p.id, 0, { s, l }); };
+  const add = async (p, s) => { s.bk = { t: 0, q: dayOf() }; await save1(p.id, s, l); keep(q => q.some(y => y.id === p.id) ? q.map(y => y.id === p.id ? p : y) : [...q, p]); if (p.id !== who.cur) partOff(); askWho = false; lock = l; who.cur = p.id; shut(); enter(p.id, 0, { s, l }); };
   if (!solo) B.push(['Ajouter à mes résultats', () => { const m = st.me || (x.s.me && { ...x.s.me, n: x.n, f: x.f }) || null; st = { ...join(st, x.s), me: m }; save(); shut(); route(); }]);
   else if (same) B.push([`Mettre à jour ${nm(same)}`, into(same)]);
   else if (empty) B.push(['Continuer ici', () => add({ ...me(), n: x.n || me().n, f: x.f, u: x.u }, join(st, x.s, true))]);
