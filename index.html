@@ -4708,7 +4708,7 @@ addEventListener('load', () => setTimeout(() => { if (navigator.connection?.save
     document.querySelector('footer p').textContent = 'Entraînement non officiel inspiré du livre de Denis Boukine « Développer sa mémoire selon les méthodes des services secrets » (Alpina Publisher, 2014, en russe). Les textes, exercices, visages et cartes ont été créés pour cette page, tous les personnages sont fictifs.';
   }
   const b = document.createElement('button'); b.className = 'yz'; b.type = 'button'; b.lang = fr ? 'ru' : 'fr'; b.textContent = fr ? 'RU' : 'FR'; b.title = fr ? 'Русская версия' : 'Version française'; b.setAttribute('aria-label', b.title);
-  b.onclick = () => { location.hash = `#${fr ? 'ru' : 'fr'}/${location.hash.slice(1)}`; }; logo.after(b);
+  b.onclick = () => { put(fr ? 'ru' : 'fr'); location.hash = `#${fr ? 'ru' : 'fr'}/${location.hash.slice(1)}`; }; logo.after(b);
   for (const n of ['data', 'faces', 'fx', 'drills', 'words', 'tune', 'people', 'app']) {
     const f = (fr ? 'fr/' : '') + n + '.js', in1 = document.querySelector(`script[data-f="${f}"]`), s = document.createElement('script');
     if (in1) s.textContent = in1.textContent; else { s.async = false; s.src = f; } document.body.append(s);
